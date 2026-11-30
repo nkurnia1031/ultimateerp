@@ -305,7 +305,7 @@ class ContactCsvImportBatchService
         $contact = [
             'type' => $type, 'prefix' => $row[1] ?? null, 'first_name' => $row[2] ?? null,
             'middle_name' => $row[3] ?? null, 'last_name' => $row[4] ?? null,
-            'name' => implode(' ', $nameParts), 'supplier_business_name' => trim((string) ($row[5] ?? '')) ?: null,
+            'name' => implode(' ', array_filter($nameParts, fn ($part) => $part !== '')), 'supplier_business_name' => trim((string) ($row[5] ?? '')) ?: null,
             'contact_id' => trim((string) ($row[6] ?? '')) ?: null, 'tax_number' => trim((string) ($row[7] ?? '')) ?: null,
             'pay_term_number' => in_array($type, ['supplier', 'both'], true) ? trim((string) $row[9]) : null,
             'pay_term_type' => in_array($type, ['supplier', 'both'], true) ? strtolower(trim((string) $row[10])) : null,
