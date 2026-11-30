@@ -138,7 +138,8 @@ class CrmContact extends Contact
             ->resolveOrCreate($input, 'crm.lead_form');
         $contact = CrmContact::where('business_id', $input['business_id'])->findOrFail($resolution->contact->id);
         $contact->leadUsers()->syncWithoutDetaching($assigned_to);
-        $contact->userHavingAccess()->syncWithoutDetaching($assigned_to);
+        Contact::where('business_id', $input['business_id'])->findOrFail($contact->id)
+            ->userHavingAccess()->syncWithoutDetaching($assigned_to);
 
         return $contact;
     }

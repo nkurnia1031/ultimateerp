@@ -108,7 +108,7 @@ class SuratKontrakImportBatchLifecycleTest extends TestCase
             'type' => 'customer',
             'name' => $name,
             'contact_id' => 'CUS-CONTRACT-IDENTITY-'.strtoupper(bin2hex(random_bytes(3))),
-            'mobile' => null,
+            'mobile' => '089876543210',
             'email' => null,
             'created_by' => $this->userId,
             'is_default' => 0,
@@ -135,7 +135,7 @@ class SuratKontrakImportBatchLifecycleTest extends TestCase
             $this->assertDatabaseHas('contacts', ['id' => $contact->id, 'deleted_at' => null]);
             $this->assertSame(null, $contact->fresh()->supplier_business_name);
             $this->assertSame(null, $contact->fresh()->email);
-            $this->assertSame(null, $contact->fresh()->mobile);
+            $this->assertSame('089876543210', $contact->fresh()->mobile);
         } finally {
             @unlink($path);
         }

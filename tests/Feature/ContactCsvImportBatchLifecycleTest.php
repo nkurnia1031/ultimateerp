@@ -98,7 +98,10 @@ class ContactCsvImportBatchLifecycleTest extends TestCase
             $this->assertSame(1, $result['summary']['matched_rows']);
             $this->assertSame('matched', $result['row_outcomes'][1]['status']);
             $this->assertContains('opening_balance', $result['row_outcomes'][1]['conflicts']);
-            $this->assertSame(1, Contact::where('business_id', $this->businessId)->where('name', 'Nama Sama Dalam Batch')->count());
+            $this->assertSame($result['row_outcomes'][0]['record_id'], $result['row_outcomes'][1]['record_id'], json_encode($result['row_outcomes']));
+            $contacts = Contact::withTrashed()->where('business_id', $this->businessId)
+                ->get(['id', 'name', 'contact_id', 'deleted_at'])->toArray();
+            $this->assertSame(1, Contact::where('business_id', $this->businessId)->where('name', 'Nama Sama Dalam Batch')->count(), json_encode($contacts));
 
             $contact = Contact::where('business_id', $this->businessId)->where('name', 'Nama Sama Dalam Batch')->firstOrFail();
             $this->assertSame('CUS-DUPLICATE-1', $contact->contact_id);
@@ -122,6 +125,13 @@ class ContactCsvImportBatchLifecycleTest extends TestCase
         $existing->first_name = null;
         $existing->email = null;
         $existing->save();
+        $this->assertDatabaseHas('contacts', [
+            'id' => $existing->id,
+            'business_id' => $this->businessId,
+            'contact_id' => 'CUS-IDENTITY-REUSE',
+            'name' => 'Kontak Identitas',
+            'deleted_at' => null,
+        ]);
         $row = $this->row('CUS-IDENTITY-REUSE', 'Kontak Identitas', 'customer');
         $row[12] = 'identitas@example.test';
         $path = $this->workbook([$row]);
@@ -132,7 +142,9 @@ class ContactCsvImportBatchLifecycleTest extends TestCase
             $batch->refresh();
 
             $this->assertSame('imported', $batch->status);
-            $this->assertSame(1, json_decode($batch->summary_json, true)['matched_rows']);
+            $result = app(UserImportBatchService::class)->readPayload($batch, 'results');
+            $this->assertSame('matched', $result['row_outcomes'][0]['status'], json_encode($result['row_outcomes']));
+            $this->assertSame(1, json_decode($batch->summary_json, true)['matched_rows'], json_encode($result['row_outcomes']));
             $this->assertSame('identitas@example.test', $existing->fresh()->email);
             $this->assertSame('Kontak Identitas', $existing->fresh()->first_name);
 
