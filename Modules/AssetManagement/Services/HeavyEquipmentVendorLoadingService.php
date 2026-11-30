@@ -57,7 +57,7 @@ class HeavyEquipmentVendorLoadingService
             return $existing;
         }
 
-        return Contact::create([
+        return app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
             'business_id' => $businessId,
             'type' => 'supplier',
             'name' => $label,
@@ -65,7 +65,7 @@ class HeavyEquipmentVendorLoadingService
             'mobile' => '-',
             'created_by' => $userId,
             'contact_status' => 'active',
-        ]);
+        ], 'asset.vendor_loading.supplier')->contact;
     }
 
     public function findSupplier(int $businessId, string $label): ?Contact
@@ -123,7 +123,7 @@ class HeavyEquipmentVendorLoadingService
             return $existing;
         }
 
-        return Contact::create([
+        return app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
             'business_id' => $businessId,
             'type' => 'customer',
             'name' => $label,
@@ -131,7 +131,7 @@ class HeavyEquipmentVendorLoadingService
             'mobile' => '-',
             'created_by' => $userId,
             'contact_status' => 'active',
-        ]);
+        ], 'asset.vendor_loading.customer')->contact;
     }
 
     public function supplierMatches(int $businessId, string $term = '')

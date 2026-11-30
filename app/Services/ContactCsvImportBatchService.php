@@ -107,56 +107,84 @@ class ContactCsvImportBatchService
                         : null;
                     if ($existing) {
                         $expectedName = trim((string) ($formatted['name'] ?? ''));
-                        if ($existing->name === $expectedName) {
-                            $outcomes->put($sourceRow, [
-                                'sheet' => $sheetName, 'source_row' => $sourceRow, 'status' => 'matched', 'record_id' => (int) $existing->id,
-                                'record_label' => (string) $existing->contact_id, 'message' => 'Contact ID sudah terhubung dengan nama yang sama; tidak ada perubahan.',
-                            ]);
-                        } else {
+                        if ($existing->name !== $expectedName) {
                             throw new \InvalidArgumentException('Contact ID sudah dipakai oleh kontak lain pada bisnis ini.');
                         }
-                    } else {
-                        $result = DB::transaction(function () use ($batch, $formatted, $sourceRow, $createdContacts, $createdTransactions) {
-                            $data = $formatted;
-                            $openingBalance = (float) ($data['opening_balance'] ?? 0);
-                            unset($data['opening_balance']);
-                            if (empty($data['contact_id'])) {
-                                $counter = $this->commonUtil->setAndGetReferenceCount('contacts', $batch->business_id);
-                                $data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $counter, $batch->business_id);
-                            }
-                            $data['business_id'] = $batch->business_id;
-                            $data['created_by'] = $batch->created_by;
-                            $contact = Contact::create($data);
-                            $openingTransaction = null;
-                            if ($openingBalance != 0.0) {
-                                $this->transactionUtil->createOpeningBalanceTransaction($batch->business_id, $contact->id, $openingBalance, $batch->created_by, false);
-                                $openingTransaction = Transaction::where('business_id', $batch->business_id)
-                                    ->where('contact_id', $contact->id)->where('type', 'opening_balance')->latest('id')->firstOrFail();
-                                $createdTransactions->put($openingTransaction->id, [
-                                    'id' => (int) $openingTransaction->id,
-                                    'attributes' => $this->modelAttributes($openingTransaction),
-                                    'updated_at' => (string) $openingTransaction->updated_at,
-                                    'contact_id' => (int) $contact->id,
-                                ]);
-                            }
+                    }
+
+                    $result = DB::transaction(function () use ($batch, $formatted, $sourceRow, $sheetName, $createdContacts, $createdTransactions) {
+                        $data = $formatted;
+                        $openingBalance = (float) ($data['opening_balance'] ?? 0);
+                        unset($data['opening_balance']);
+                        $sameNameExists = app(ContactIdentityService::class)
+                            ->hasExactName((int) $batch->business_id, isset($data['name']) ? (string) $data['name'] : null);
+                        if (empty($data['contact_id']) && ! $sameNameExists) {
+                            $counter = $this->commonUtil->setAndGetReferenceCount('contacts', $batch->business_id);
+                            $data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $counter, $batch->business_id);
+                        }
+                        $data['business_id'] = $batch->business_id;
+                        $data['created_by'] = $batch->created_by;
+                        $resolution = app(ContactIdentityService::class)->resolveOrCreate($data, 'contact.csv_import', [
+                            'opening_balance' => $openingBalance,
+                            'batch_id' => (int) $batch->id,
+                            'source_row' => $sourceRow,
+                            'sheet' => $sheetName,
+                        ]);
+                        $contact = $resolution->contact;
+                        $openingTransaction = null;
+
+                        if ($resolution->created && $openingBalance != 0.0) {
+                            $this->transactionUtil->createOpeningBalanceTransaction($batch->business_id, $contact->id, $openingBalance, $batch->created_by, false);
+                            $openingTransaction = Transaction::where('business_id', $batch->business_id)
+                                ->where('contact_id', $contact->id)->where('type', 'opening_balance')->latest('id')->firstOrFail();
+                            $createdTransactions->put($openingTransaction->id, [
+                                'id' => (int) $openingTransaction->id,
+                                'attributes' => $this->modelAttributes($openingTransaction),
+                                'updated_at' => (string) $openingTransaction->updated_at,
+                                'contact_id' => (int) $contact->id,
+                            ]);
+                        }
+
+                        if ($resolution->created) {
                             $this->transactionUtil->activityLog($contact, 'imported', null, [], true, $batch->business_id);
+                        }
+
+                        if ($resolution->created || $createdContacts->has((int) $contact->id)) {
                             $contact = $contact->fresh();
                             $createdContacts->put($contact->id, [
                                 'id' => (int) $contact->id,
                                 'attributes' => $this->modelAttributes($contact),
                                 'updated_at' => (string) $contact->updated_at,
                             ]);
+                        }
 
-                            return ['contact' => $contact, 'opening_transaction' => $openingTransaction];
-                        });
-                        $contact = $result['contact'];
-                        $outcomes->put($sourceRow, [
-                            'sheet' => $sheetName, 'source_row' => $sourceRow, 'status' => 'created', 'record_id' => (int) $contact->id,
-                            'record_label' => (string) $contact->contact_id,
-                            'attributes' => $this->modelAttributes($contact), 'updated_at' => (string) $contact->updated_at,
-                            'opening_transaction_id' => $result['opening_transaction'] ? (int) $result['opening_transaction']->id : null,
-                        ]);
+                        return [
+                            'contact' => $contact,
+                            'created' => $resolution->created,
+                            'conflicts' => $resolution->conflicts,
+                            'opening_transaction' => $openingTransaction,
+                        ];
+                    });
+                    $contact = $result['contact'];
+                    $outcome = [
+                        'sheet' => $sheetName,
+                        'source_row' => $sourceRow,
+                        'status' => $result['created'] ? 'created' : 'matched',
+                        'record_id' => (int) $contact->id,
+                        'record_label' => (string) $contact->contact_id,
+                    ];
+                    if ($result['created']) {
+                        $outcome['attributes'] = $this->modelAttributes($contact);
+                        $outcome['updated_at'] = (string) $contact->updated_at;
                     }
+                    if ($result['opening_transaction']) {
+                        $outcome['opening_transaction_id'] = (int) $result['opening_transaction']->id;
+                    }
+                    if ($result['conflicts'] !== []) {
+                        $outcome['message'] = 'Kontak yang sudah ada digunakan; kolom yang bertentangan dicatat untuk ditinjau.';
+                        $outcome['conflicts'] = array_keys($result['conflicts']);
+                    }
+                    $outcomes->put($sourceRow, $outcome);
                 } catch (\Throwable $exception) {
                     $outcomes->put($sourceRow, ['sheet' => $sheetName, 'source_row' => $sourceRow, 'status' => 'failed', 'error' => mb_substr($exception->getMessage(), 0, 2000)]);
                 }
@@ -217,6 +245,11 @@ class ContactCsvImportBatchService
                     abort(422, 'Saldo awal hasil batch sudah memiliki pembayaran.');
                 }
             }
+            app(ContactIdentityService::class)->restoreImportBatchChanges(
+                (int) $batch->business_id,
+                (int) $batch->id,
+                $contacts->keys()->map(fn ($id) => (int) $id)->all()
+            );
             foreach ($transactions as $snapshot) {
                 Transaction::whereKey($snapshot['id'])->delete();
             }

@@ -757,11 +757,14 @@ class ContactController extends Controller
             DB::beginTransaction();
             $output = $this->contactUtil->createNewContact($input);
 
-            event(new ContactCreatedOrModified($input, 'added'));
+            if (! empty($output['created']) || ! empty($output['filled_fields'])) {
+                event(new ContactCreatedOrModified($input, empty($output['created']) ? 'updated' : 'added'));
+                $this->moduleUtil->getModuleData('after_contact_saved', ['contact' => $output['data'], 'input' => $request->input()]);
+            }
 
-            $this->moduleUtil->getModuleData('after_contact_saved', ['contact' => $output['data'], 'input' => $request->input()]);
-
-            $this->contactUtil->activityLog($output['data'], 'added');
+            if (! empty($output['created'])) {
+                $this->contactUtil->activityLog($output['data'], 'added');
+            }
 
             DB::commit();
         } catch (\Exception $e) {
@@ -1343,7 +1346,9 @@ class ContactController extends Controller
                     foreach ($formated_data as $contact_data) {
                         $ref_count = $this->transactionUtil->setAndGetReferenceCount('contacts');
                         //Set contact id if empty
-                        if (empty($contact_data['contact_id'])) {
+                        $sameNameExists = app(\App\Services\ContactIdentityService::class)
+                            ->hasExactName((int) $business_id, isset($contact_data['name']) ? (string) $contact_data['name'] : null);
+                        if (empty($contact_data['contact_id']) && ! $sameNameExists) {
                             $contact_data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $ref_count);
                         }
 
@@ -1356,13 +1361,17 @@ class ContactController extends Controller
                         $contact_data['business_id'] = $business_id;
                         $contact_data['created_by'] = $user_id;
 
-                        $contact = Contact::create($contact_data);
+                        $resolution = app(\App\Services\ContactIdentityService::class)
+                            ->resolveOrCreate($contact_data, 'contact.legacy_csv_import', ['opening_balance' => $opening_balance]);
+                        $contact = $resolution->contact;
 
-                        if (! empty($opening_balance)) {
+                        if ($resolution->created && ! empty($opening_balance)) {
                             $this->transactionUtil->createOpeningBalanceTransaction($business_id, $contact->id, $opening_balance, $user_id, false);
                         }
 
-                        $this->transactionUtil->activityLog($contact, 'imported');
+                        if ($resolution->created) {
+                            $this->transactionUtil->activityLog($contact, 'imported');
+                        }
                     }
                 }
 
@@ -1604,11 +1613,15 @@ class ContactController extends Controller
                 $data['created_by'] = $business->owner_id;
                 $data['mobile'] = 0;
 
-                $ref_count = $this->commonUtil->setAndGetReferenceCount('contacts', $business->id);
+                $sameNameExists = app(\App\Services\ContactIdentityService::class)
+                    ->hasExactName((int) $business->id, isset($data['name']) ? (string) $data['name'] : null);
+                if (! $sameNameExists) {
+                    $ref_count = $this->commonUtil->setAndGetReferenceCount('contacts', $business->id);
+                    $data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $ref_count, $business->id);
+                }
 
-                $data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $ref_count, $business->id);
-
-                $customer = Contact::create($data);
+                $customer = app(\App\Services\ContactIdentityService::class)
+                    ->resolveOrCreate($data, 'contact.customer_api')->contact;
             }
         } catch (\Exception $e) {
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());

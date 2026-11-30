@@ -77,6 +77,105 @@ class ContactCsvImportBatchLifecycleTest extends TestCase
         }
     }
 
+    public function test_duplicate_names_in_one_csv_batch_reuse_contact_without_duplicate_opening_balance(): void
+    {
+        $customer = $this->row('CUS-DUPLICATE-1', 'Nama Sama Dalam Batch', 'customer');
+        $customer[8] = '100';
+        $supplier = $this->row('SUP-DUPLICATE-2', 'Nama Sama Dalam Batch', 'supplier');
+        $supplier[8] = '200';
+        $supplier[9] = '30';
+        $supplier[10] = 'days';
+        $path = $this->workbook([$customer, $supplier]);
+
+        try {
+            $batch = UserImportBatch::findOrFail($this->upload($path)->assertStatus(202)->json('batch_id'));
+            app(ContactCsvImportBatchService::class)->process($batch);
+            $batch->refresh();
+            $result = app(UserImportBatchService::class)->readPayload($batch, 'results');
+
+            $this->assertSame('imported', $batch->status);
+            $this->assertSame(1, $result['summary']['created_rows']);
+            $this->assertSame(1, $result['summary']['matched_rows']);
+            $this->assertSame('matched', $result['row_outcomes'][1]['status']);
+            $this->assertContains('opening_balance', $result['row_outcomes'][1]['conflicts']);
+            $this->assertSame(1, Contact::where('business_id', $this->businessId)->where('name', 'Nama Sama Dalam Batch')->count());
+
+            $contact = Contact::where('business_id', $this->businessId)->where('name', 'Nama Sama Dalam Batch')->firstOrFail();
+            $this->assertSame('CUS-DUPLICATE-1', $contact->contact_id);
+            $this->assertSame('both', $contact->type);
+            $this->assertSame(1, DB::table('transactions')->where('business_id', $this->businessId)
+                ->where('contact_id', $contact->id)->where('type', 'opening_balance')->count());
+
+            $this->actingAs($this->admin())->withSession($this->businessSession($this->businessId))
+                ->postJson(route('contacts.import.revert', $batch->id))->assertOk()->assertJsonPath('status', 'reverted');
+            $this->assertSoftDeleted('contacts', ['id' => $contact->id]);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function test_contact_batch_revert_restores_fields_filled_on_an_existing_exact_name_contact(): void
+    {
+        $existing = $this->createContactForDependency('CUS-IDENTITY-REUSE');
+        $existing->name = 'Kontak Identitas';
+        $existing->mobile = '081234567890';
+        $existing->first_name = null;
+        $existing->email = null;
+        $existing->save();
+        $row = $this->row('CUS-IDENTITY-REUSE', 'Kontak Identitas', 'customer');
+        $row[12] = 'identitas@example.test';
+        $path = $this->workbook([$row]);
+
+        try {
+            $batch = UserImportBatch::findOrFail($this->upload($path)->assertStatus(202)->json('batch_id'));
+            app(ContactCsvImportBatchService::class)->process($batch);
+            $batch->refresh();
+
+            $this->assertSame('imported', $batch->status);
+            $this->assertSame(1, json_decode($batch->summary_json, true)['matched_rows']);
+            $this->assertSame('identitas@example.test', $existing->fresh()->email);
+            $this->assertSame('Kontak Identitas', $existing->fresh()->first_name);
+
+            $this->actingAs($this->admin())->withSession($this->businessSession($this->businessId))
+                ->postJson(route('contacts.import.revert', $batch->id))->assertOk()->assertJsonPath('status', 'reverted');
+
+            $this->assertSame(null, $existing->fresh()->email);
+            $this->assertSame(null, $existing->fresh()->first_name);
+            $this->assertDatabaseHas('contacts', ['id' => $existing->id, 'deleted_at' => null]);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function test_contact_batch_revert_preserves_fields_changed_after_identity_reuse(): void
+    {
+        $existing = $this->createContactForDependency('CUS-IDENTITY-EDIT');
+        $existing->name = 'Kontak Diubah';
+        $existing->mobile = '081234567890';
+        $existing->first_name = 'Kontak Diubah';
+        $existing->email = null;
+        $existing->save();
+        $row = $this->row('CUS-IDENTITY-EDIT', 'Kontak Diubah', 'customer');
+        $row[12] = 'impor@example.test';
+        $path = $this->workbook([$row]);
+
+        try {
+            $batch = UserImportBatch::findOrFail($this->upload($path)->assertStatus(202)->json('batch_id'));
+            app(ContactCsvImportBatchService::class)->process($batch);
+            $existing->refresh();
+            $existing->email = 'edit-setelah-impor@example.test';
+            $existing->save();
+
+            $this->actingAs($this->admin())->withSession($this->businessSession($this->businessId))
+                ->postJson(route('contacts.import.revert', $batch->id))->assertStatus(422);
+
+            $this->assertSame('edit-setelah-impor@example.test', $existing->fresh()->email);
+            $this->assertDatabaseHas('contacts', ['id' => $existing->id, 'deleted_at' => null]);
+        } finally {
+            @unlink($path);
+        }
+    }
+
     public function test_contact_batch_revert_blocks_changed_contacts_and_foreign_business_cannot_read_details(): void
     {
         $path = $this->workbook([$this->row('CUS-IMPORT-3', 'Kontak Berubah', 'customer')]);

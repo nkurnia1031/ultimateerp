@@ -66,15 +66,16 @@ class DuplikatController extends Controller
                             if ($user) {
                                 Transaction::where('ref_no', $datas[3])->update(['expense_for' => $user->id]);
                             } else {
-                                $contact = Contact::create([
+                                $contactName = (string) $datas[6];
+                                $contact = app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
                                     'business_id' => $business_id,
                                     'type' => 'both',
-                                    'name' =>  $contact_id,
-                                    'supplier_business_name' =>  $contact_id,
+                                    'name' => $contactName,
+                                    'supplier_business_name' => $contactName,
                                     'email' => ' ',
                                     'mobile' => ' ',
                                     'created_by' => auth()->user()->id,
-                                ]);
+                                ], 'expense.duplicate_repair')->contact;
                                 Transaction::where('ref_no', $datas[3])->update(['contact_id' => $contact->id]);
                             }
                         }

@@ -2690,10 +2690,10 @@ class ExpenseImportService
         if ($contact) {
             return (int) $contact->id;
         }
-        return (int) Contact::create([
+        return (int) app(ContactIdentityService::class)->resolveOrCreate([
             'business_id' => $businessId, 'type' => 'both', 'name' => $value,
             'supplier_business_name' => $value, 'email' => ' ', 'mobile' => ' ', 'created_by' => $userId,
-        ])->id;
+        ], 'expense.import')->contact->id;
     }
 
     private function resolveUser(string $value, int $businessId, int $userId): ?int

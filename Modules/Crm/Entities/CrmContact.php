@@ -114,38 +114,33 @@ class CrmContact extends Contact
 
     public static function createNewLead($input, $assigned_to)
     {
-        //Check Contact id
-        $count = 0;
+        $input['name'] = trim(preg_replace('/\s+/', ' ', (string) ($input['name'] ?? '')));
+        $existingContactId = null;
         if (! empty($input['contact_id'])) {
-            $count = CrmContact::where('business_id', $input['business_id'])
-                      ->where('contact_id', $input['contact_id'])
-                      ->count();
+            $existingContactId = CrmContact::where('business_id', $input['business_id'])
+                ->where('contact_id', $input['contact_id'])
+                ->first();
         }
 
-        if ($count == 0) {
-            //Update reference count
+        $sameNameExists = app(\App\Services\ContactIdentityService::class)
+            ->hasExactName((int) $input['business_id'], isset($input['name']) ? (string) $input['name'] : null);
+        if ($existingContactId && (string) $existingContactId->name !== (string) ($input['name'] ?? '') && ! $sameNameExists) {
+            throw new \Exception('Contact ID sudah digunakan oleh kontak lain pada bisnis ini.', 1);
+        }
+
+        if (empty($input['contact_id']) && ! $sameNameExists) {
             $commonUtil = new \App\Utils\Util;
             $ref_count = $commonUtil->setAndGetReferenceCount('contacts', $input['business_id']);
-
-            if (empty($input['contact_id'])) {
-                //Generate reference number
-                $input['contact_id'] = $commonUtil->generateReferenceNumber('contacts', $ref_count, $input['business_id']);
-            }
-
-            $contact = CrmContact::create($input);
-
-            $contact->leadUsers()->sync($assigned_to);
-
-            //update user contact access also
-            if (! empty($assigned_to)) {
-                $lead_contact = Contact::find($contact->id);
-                $lead_contact->userHavingAccess()->sync($assigned_to);
-            }
-
-            return $contact;
-        } else {
-            throw new \Exception('Error Processing Request', 1);
+            $input['contact_id'] = $commonUtil->generateReferenceNumber('contacts', $ref_count, $input['business_id']);
         }
+
+        $resolution = app(\App\Services\ContactIdentityService::class)
+            ->resolveOrCreate($input, 'crm.lead_form');
+        $contact = CrmContact::where('business_id', $input['business_id'])->findOrFail($resolution->contact->id);
+        $contact->leadUsers()->syncWithoutDetaching($assigned_to);
+        $contact->userHavingAccess()->syncWithoutDetaching($assigned_to);
+
+        return $contact;
     }
 
     public static function updateLead($id, $input, $assigned_to)

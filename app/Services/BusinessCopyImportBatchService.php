@@ -271,6 +271,11 @@ class BusinessCopyImportBatchService
                 abort(422, 'Contact '.$contact->contact_id.' sudah dipakai transaksi atau record lain.');
             }
         }
+        app(ContactIdentityService::class)->restoreImportBatchChanges(
+            (int) $batch->business_id,
+            (int) $batch->id,
+            collect($records)->pluck('target_id')->map(fn ($id) => (int) $id)->all()
+        );
         foreach ($records as $snapshot) {
             Contact::where('business_id', $batch->business_id)->whereKey($snapshot['target_id'])->delete();
         }

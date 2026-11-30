@@ -94,6 +94,35 @@ class BusinessCopyImportBatchLifecycleTest extends TestCase
         $this->assertSoftDeleted('contacts', ['id' => $copied->id]);
     }
 
+    public function test_contact_copy_revert_restores_a_reused_exact_name_contact_without_deleting_it(): void
+    {
+        $this->contact($this->sourceBusinessId, 'Nama Sama Antar Bisnis', 'CUS-SOURCE-IDENTITY', null, [
+            'email' => 'sumber@example.test',
+        ]);
+        $canonical = $this->contact($this->targetBusinessId, 'Nama Sama Antar Bisnis', 'CUS-TARGET-IDENTITY', $this->adminId, [
+            'email' => null,
+        ]);
+
+        $response = $this->uploadContact()->assertStatus(202)->assertJsonPath('success', true);
+        $batch = UserImportBatch::findOrFail($response->json('batch_id'));
+        app(BusinessCopyImportBatchService::class)->process($batch);
+        $batch->refresh();
+
+        $this->assertSame('imported', $batch->status);
+        $this->assertSame('sumber@example.test', $canonical->fresh()->email);
+        $result = app(UserImportBatchService::class)->readPayload($batch, 'results');
+        $this->assertSame('skipped', $result['row_outcomes'][0]['status']);
+        $this->assertSame($canonical->id, $result['row_outcomes'][0]['target_id']);
+        $this->assertSame([], $result['created_records']);
+
+        $this->actingAs($this->admin())->withSession($this->businessSessionData($this->targetBusinessId))
+            ->postJson(route('import-copies.revert', ['type' => 'contacts', 'batch' => $batch->id]))
+            ->assertOk()->assertJsonPath('status', 'reverted');
+
+        $this->assertSame(null, $canonical->fresh()->email);
+        $this->assertDatabaseHas('contacts', ['id' => $canonical->id, 'deleted_at' => null]);
+    }
+
     public function test_contact_copy_revert_blocks_contacts_used_by_a_crm_proposal(): void
     {
         $source = $this->contact($this->sourceBusinessId, 'CRM contact');

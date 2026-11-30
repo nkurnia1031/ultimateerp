@@ -85,7 +85,7 @@ class ContactBusinessImportService
 
         return DB::transaction(function () use ($sourceBusinessId, $targetBusinessId, $createdBy, $type, $skipExisting) {
             $source = $this->sourceContacts($sourceBusinessId, $type)->lockForUpdate()->get();
-            $target = Contact::query()->where('business_id', $targetBusinessId)->lockForUpdate()->get();
+            $target = Contact::query()->where('business_id', $targetBusinessId)->orderBy('id')->lockForUpdate()->get();
             $index = $this->buildIndex($target);
             $created = 0;
             $skipped = 0;
@@ -93,17 +93,19 @@ class ContactBusinessImportService
 
             foreach ($source as $contact) {
                 $match = $this->findMatch($contact, $index);
-                if ($match && $skipExisting) {
+                if ($match && $skipExisting && $match['matched_by'] !== 'exact_name') {
                     $skipped++;
                     continue;
                 }
 
                 try {
                     $payload = $this->copyPayload($contact, $targetBusinessId, $createdBy);
-                    $payload['contact_id'] = $this->uniqueContactId($payload['contact_id'] ?? null, $targetBusinessId);
-                    $newContact = Contact::create($payload);
-                    $this->addToIndex($index, $newContact);
-                    $created++;
+                    $payload['contact_id'] = $this->uniqueContactId($payload['contact_id'] ?? null, $targetBusinessId, $payload['name'] ?? null);
+                    $resolution = app(ContactIdentityService::class)->resolveOrCreate($payload, 'contact.business_import', [
+                        'source_business_id' => $sourceBusinessId,
+                    ]);
+                    $this->addToIndex($index, $resolution->contact);
+                    $resolution->created ? $created++ : $skipped++;
                 } catch (\Throwable $exception) {
                     $errors[] = [
                         'source_id' => $contact->id,
@@ -140,7 +142,7 @@ class ContactBusinessImportService
         }
 
         $source = $this->sourceContacts($sourceBusinessId, $type)->get();
-        $target = Contact::query()->where('business_id', $targetBusinessId)->get();
+        $target = Contact::query()->where('business_id', $targetBusinessId)->orderBy('id')->get();
         $index = $this->buildIndex($target);
         $outcomes = collect($previous['row_outcomes'] ?? [])->keyBy('source_id');
         $createdRecords = collect($previous['created_records'] ?? [])->keyBy('target_id');
@@ -183,7 +185,7 @@ class ContactBusinessImportService
             }
 
             $match = $this->findMatch($contact, $index);
-            if ($match && $skipExisting) {
+            if ($match && $skipExisting && $match['matched_by'] !== 'exact_name') {
                 $outcomes->put($sourceId, [
                     'source_id' => $sourceId,
                     'source_label' => (string) $contact->name,
@@ -194,31 +196,46 @@ class ContactBusinessImportService
                 ]);
             } else {
                 try {
-                    $newContact = DB::transaction(function () use ($contact, $targetBusinessId, $createdBy, $batchId, $sourceId) {
+                    $resolution = DB::transaction(function () use ($contact, $sourceBusinessId, $targetBusinessId, $createdBy, $batchId, $sourceId) {
                         $payload = $this->copyPayload($contact, $targetBusinessId, $createdBy);
-                        $payload['contact_id'] = $this->uniqueContactId($payload['contact_id'] ?? null, $targetBusinessId);
+                        $payload['contact_id'] = $this->uniqueContactId($payload['contact_id'] ?? null, $targetBusinessId, $payload['name'] ?? null);
                         if ($batchId) {
                             $payload['user_import_batch_id'] = $batchId;
                             $payload['user_import_source_id'] = $sourceId;
                         }
 
-                        return Contact::create($payload)->fresh();
+                        return app(ContactIdentityService::class)->resolveOrCreate($payload, 'contact.business_import', [
+                            'source_business_id' => $sourceBusinessId,
+                            'batch_id' => $batchId,
+                            'source_row' => $sourceId,
+                        ]);
                     });
+                    $resolvedContact = $resolution->contact;
+                    $wasCreated = $resolution->created;
                     $outcomes->put($sourceId, [
                         'source_id' => $sourceId,
                         'source_label' => (string) $contact->name,
-                        'status' => 'created',
-                        'target_id' => (int) $newContact->id,
-                        'target_label' => (string) $newContact->name,
-                        'attributes' => $this->modelAttributes($newContact),
-                        'updated_at' => (string) $newContact->updated_at,
+                        'status' => $wasCreated ? 'created' : 'skipped',
+                        'target_id' => (int) $resolvedContact->id,
+                        'target_label' => (string) $resolvedContact->name,
+                        'matched_by' => $wasCreated ? null : 'exact_name',
+                        'conflicts' => array_keys($resolution->conflicts),
                     ]);
-                    $createdRecords->put($newContact->id, [
-                        'target_id' => (int) $newContact->id,
-                        'attributes' => $this->modelAttributes($newContact),
-                        'updated_at' => (string) $newContact->updated_at,
-                    ]);
-                    $this->addToIndex($index, $newContact);
+                    if ($wasCreated || $createdRecords->has((int) $resolvedContact->id)) {
+                        $resolvedContact->refresh();
+                        if ($wasCreated) {
+                            $outcomes->put($sourceId, array_merge($outcomes->get($sourceId), [
+                                'attributes' => $this->modelAttributes($resolvedContact),
+                                'updated_at' => (string) $resolvedContact->updated_at,
+                            ]));
+                        }
+                        $createdRecords->put($resolvedContact->id, [
+                            'target_id' => (int) $resolvedContact->id,
+                            'attributes' => $this->modelAttributes($resolvedContact),
+                            'updated_at' => (string) $resolvedContact->updated_at,
+                        ]);
+                    }
+                    $this->addToIndex($index, $resolvedContact);
                 } catch (\Throwable $exception) {
                     $outcomes->put($sourceId, [
                         'source_id' => $sourceId,
@@ -279,10 +296,16 @@ class ContactBusinessImportService
         return $payload;
     }
 
-    private function uniqueContactId(?string $contactId, int $businessId): string
+    private function uniqueContactId(?string $contactId, int $businessId, ?string $name = null): string
     {
         $contactId = trim((string) $contactId);
-        if ($contactId !== '' && ! Contact::where('business_id', $businessId)->where('contact_id', $contactId)->exists()) {
+        $sameNameExists = app(ContactIdentityService::class)->hasExactName($businessId, $name);
+
+        if ($contactId === '' && $sameNameExists) {
+            return '';
+        }
+
+        if ($contactId !== '' && (! Contact::where('business_id', $businessId)->where('contact_id', $contactId)->exists() || $sameNameExists)) {
             return $contactId;
         }
 
@@ -326,10 +349,12 @@ class ContactBusinessImportService
 
     private function identities(Contact $contact): array
     {
+        $exactName = (string) $contact->name;
         $name = $this->normalize($contact->name);
         $businessName = $this->normalize($contact->supplier_business_name);
 
         return [
+            'exact_name' => $exactName === '' ? null : $exactName,
             'contact_id' => $this->normalize($contact->contact_id),
             'email' => $this->normalize($contact->email),
             'mobile' => $this->normalizePhone($contact->mobile),
