@@ -5,13 +5,19 @@
 @section('content')
 @includeIf('assetmanagement::layouts.nav')
 @include('layouts.partials.fleet-datatables')
-<section class="content-header"><h1><i class="fas fa-file-import"></i> Import SPB Angkutan</h1></section>
+<section class="content-header">
+    @if (!empty($preview))
+        <a href="{{ route('asset.fleet.trips.import.form') }}" class="btn btn-default pull-right"><i class="fas fa-arrow-left"></i> Kembali ke daftar import</a>
+    @endif
+    <h1><i class="fas fa-file-import"></i> Import SPB Angkutan</h1>
+</section>
 <section class="content spb-import-page">
     @if (session('status'))
         @php($status = session('status'))
         <div class="alert {{ !empty($status['success']) ? 'alert-success' : 'alert-danger' }}">{{ $status['msg'] ?? '' }}</div>
     @endif
 
+    @if (empty($preview))
     <div class="box box-primary">
         <div class="box-header with-border"><h3 class="box-title">Pilih workbook</h3></div>
         <div class="box-body">
@@ -75,6 +81,7 @@
             </div>
         </div>
     </div>
+    @endif
 
     @if (!empty($preview))
         <div class="box box-info" id="spb-import-preview">
@@ -93,6 +100,8 @@
                         <ul id="spb-import-error-list">@foreach(array_slice($preview['errors'], 0, 15) as $error)<li>{{ $error }}</li>@endforeach</ul>
                         @if (count($preview['errors']) > 15)<p class="text-muted">Daftar lengkap tersedia melalui kolom Catatan pada tiap baris.</p>@endif
                     </div>
+                @elseif (!empty($preview['summary']['route_required_rows']))
+                    <div class="alert alert-warning" id="spb-import-error-summary">Data lain valid, tetapi rute default harus dipilih sebelum import.</div>
                 @else
                     <div class="alert alert-success" id="spb-import-error-summary">Semua baris valid dan siap diimpor.</div>
                 @endif
@@ -102,6 +111,10 @@
                     <input type="hidden" name="token" value="{{ $token }}">
                     <div class="form-group spb-default-route">
                         <label for="spb-default-route">Rute default</label>
+                        <div class="alert alert-warning" id="spb-route-required-warning" role="status" @if (empty($preview['summary']['route_required_rows'])) style="display:none" @endif>
+                            <strong>Rute diperlukan.</strong>
+                            <span id="spb-route-required-count">{{ $preview['summary']['route_required_rows'] ?? 0 }}</span> baris belum memiliki rute. Pilih rute default sebelum memulai import.
+                        </div>
                         <select id="spb-default-route" name="default_route_id" class="form-control">
                             <option value="">Jangan isi otomatis</option>
                             @foreach($routes as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
@@ -124,7 +137,7 @@
                             <tbody></tbody>
                         </table>
                     </div>
-                    <button id="spb-import-submit" type="submit" class="btn btn-success" {{ $preview['summary']['ready_rows'] === 0 ? 'disabled' : '' }}>
+                    <button id="spb-import-submit" type="submit" class="btn btn-success" {{ $preview['summary']['ready_rows'] === 0 || !empty($preview['summary']['route_required_rows']) ? 'disabled' : '' }}>
                         <i class="fas fa-check"></i> Import <span id="spb-import-submit-count">{{ $preview['summary']['ready_rows'] }}</span> baris siap
                     </button>
                 </form>
@@ -396,7 +409,7 @@ $(function () {
             { data: 'summary', render: function (value, type) { return type === 'display' ? escapeHtml(rowSummary(value)) : rowSummary(value); } },
             { data: 'last_message', defaultContent: '-', render: function (value, type, row) {
                 var message = row.error_message || value || '-';
-                return type === 'display' ? '<span class="spb-history-message">' + escapeHtml(message) + '</span>' : message;
+                return type === 'display' ? '<span class="spb-history-message">' + window.importHistoryMessageCell(message, 'display') + '</span>' : message;
             } },
             { data: null, searchable: false, orderable: false, render: function (value, type, row) { return type === 'display' ? rowActions(row) : ''; } }
         ]
@@ -465,7 +478,7 @@ $(function () {
                 var $tr = $('<tr>');
                 [$('<td>').text((row.sheet || '-') + ':' + (row.source_row || '-')),
                     $('<td>').text(row.ticket_no || '-'), $('<td>').text(row.asset || '-'), $('<td>').text(row.driver || '-'),
-                    $('<td>').text(row.status || '-'), $('<td>'), $('<td>').text(row.errors || '-')].forEach(function ($cell) { $tr.append($cell); });
+                    $('<td>').text(row.status || '-'), $('<td>'), $('<td>').html(window.importHistoryMessageCell(row.errors || '-', 'display'))].forEach(function ($cell) { $tr.append($cell); });
                 if (row.trip_url) $('<a>').attr('href', row.trip_url).text(row.trip_no || ('SPB #' + row.trip_id)).appendTo($tr.children().eq(5));
                 else $tr.children().eq(5).text('-');
                 $tbody.append($tr);
@@ -505,6 +518,10 @@ $(function () {
         $button.html('<i class="fas fa-spinner fa-spin"></i> Mengirim ke queue…');
         $.ajax({ url: form.action, method: 'POST', data: $(form).serialize(), dataType: 'json' })
             .done(function (response) {
+                if (durablePreview) {
+                    window.location.assign(previewUrl + '#fleet-spb-import-history');
+                    return;
+                }
                 scrollToHistory(response.message || 'Import masuk queue; progres tampil pada riwayat batch.');
                 if (historyTable) historyTable.ajax.reload(null, false);
                 $('#spb-import-submit').prop('disabled', true);
@@ -543,9 +560,10 @@ $(function () {
         return row.row_errors && row.row_errors.length ? 'Perlu koreksi' : 'Siap';
     }
 
-    function rowErrors(row) {
-        if (!row.row_errors || !row.row_errors.length) return '<span class="text-muted">Tidak ada catatan.</span>';
-        return '<ul class="spb-row-errors">' + row.row_errors.map(function (error) { return '<li>' + escapeHtml(error) + '</li>'; }).join('') + '</ul>';
+    function rowErrors(row, type) {
+        var messages = row.row_errors || [];
+        if (!messages.length) return type === 'display' ? '<span class="text-muted">Tidak ada catatan.</span>' : '';
+        return window.importHistoryMessageCell(messages.join('\n'), type);
     }
 
     var dataTable = initFleetDataTable('#fleet-spb-import-preview-table', {
@@ -573,7 +591,7 @@ $(function () {
             { data: 'actual_tons', defaultContent: '-', render: function (value, type) { return type === 'display' ? escapeHtml(value == null || value === '' ? '-' : value) : (value || ''); } },
             { data: 'sale_rate_per_ton', defaultContent: '-', render: function (value, type) { return type === 'display' ? escapeHtml(value == null || value === '' ? '-' : value) : (value || ''); } },
             { data: null, orderable: false, render: function (data, type, row) { return type === 'display' ? rowStatus(row) : rowStatusValue(row); } },
-            { data: null, orderable: false, render: function (data, type, row) { return type === 'display' ? rowErrors(row) : ((row.row_errors || []).join(' ')); } },
+            { data: null, orderable: false, render: function (data, type, row) { return rowErrors(row, type); } },
             { data: null, orderable: false, searchable: false, render: function (data, type, row) { return type === 'display' ? '<button type="button" class="btn btn-xs btn-primary spb-edit-row" data-row-index="' + Number(row.preview_index) + '"><i class="fas fa-edit"></i> Edit</button>' : ''; } }
         ],
         columnDefs: [{ targets: [7, 8, 9], orderable: false }]
@@ -732,11 +750,14 @@ $(function () {
     }
 
     function updateSummary(summary, errors) {
+        var routeRequiredRows = Number(summary.route_required_rows || 0);
         $('#spb-summary-sheets').text(summary.sheets || 0);
         $('#spb-summary-source').text(summary.source_rows || 0);
         $('#spb-summary-ready, #spb-import-submit-count').text(summary.ready_rows || 0);
         $('#spb-summary-errors').text(summary.error_rows || 0);
-        $('#spb-import-submit').prop('disabled', Number(summary.ready_rows || 0) < 1);
+        $('#spb-route-required-count').text(routeRequiredRows);
+        $('#spb-route-required-warning').toggle(routeRequiredRows > 0);
+        updateSubmitState(Number(summary.ready_rows || 0), routeRequiredRows);
         var $box = $('#spb-import-error-summary').removeClass('alert-warning alert-success').empty();
         if (errors && errors.length) {
             $box.addClass('alert-warning').append($('<strong>').text('Baris yang memerlukan perhatian'));
@@ -744,10 +765,23 @@ $(function () {
             errors.slice(0, 15).forEach(function (error) { $list.append($('<li>').text(error)); });
             $box.append($list);
             if (errors.length > 15) $box.append($('<p class="text-muted">').text('Daftar lengkap tersedia melalui kolom Catatan pada tiap baris.'));
+        } else if (routeRequiredRows > 0) {
+            $box.addClass('alert-warning').text('Data lain valid, tetapi rute default harus dipilih sebelum import.');
         } else {
             $box.addClass('alert-success').text('Semua baris valid dan siap diimpor.');
         }
     }
+
+    var currentReadyRows = Number(@json($preview['summary']['ready_rows'] ?? 0));
+    var currentRouteRequiredRows = Number(@json($preview['summary']['route_required_rows'] ?? 0));
+    function updateSubmitState(readyRows, routeRequiredRows) {
+        currentReadyRows = readyRows;
+        currentRouteRequiredRows = routeRequiredRows;
+        $('#spb-import-submit').prop('disabled', currentReadyRows < 1 || (currentRouteRequiredRows > 0 && !$('#spb-default-route').val()));
+    }
+    $('#spb-default-route').on('change', function () {
+        updateSubmitState(currentReadyRows, currentRouteRequiredRows);
+    });
 
     $table.on('click', '.spb-edit-row', function () { openEditor(Number($(this).data('row-index'))); });
     $('.spb-mode-select').on('change', function () { syncModePanels($(this).attr('id').indexOf('asset') !== -1 ? 'asset' : 'driver'); });

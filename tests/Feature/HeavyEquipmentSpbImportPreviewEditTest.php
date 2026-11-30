@@ -17,7 +17,10 @@ class HeavyEquipmentSpbImportPreviewEditTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMiddleware(\App\Http\Middleware\AdminSidebarMenu::class);
+        $this->withoutMiddleware([
+            \App\Http\Middleware\AdminSidebarMenu::class,
+            \App\Http\Middleware\Timezone::class,
+        ]);
 
         if (! in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
             $this->markTestSkipped('PDO SQLite is required for isolated SPB import preview tests.');
@@ -178,6 +181,15 @@ class HeavyEquipmentSpbImportPreviewEditTest extends TestCase
 
         $this->assertSame(1, $uniqueExactPreview['rows'][0]['driver_id']);
         $this->assertSame(100, $uniqueExactPreview['rows'][0]['driver_match']['confidence_percent']);
+    }
+
+    public function test_preview_reports_rows_that_need_a_default_route(): void
+    {
+        $preview = app(HeavyEquipmentSpbImportService::class)->preview($this->workbook('Sopir Lama'), 7);
+
+        $this->assertSame(1, $preview['summary']['ready_rows']);
+        $this->assertSame(0, $preview['summary']['error_rows']);
+        $this->assertSame(1, $preview['summary']['route_required_rows']);
     }
 
     private function rowsWithRepeatedLabels(): array

@@ -47,6 +47,7 @@ class JournalImportHistoryLifecycleTest extends TestCase
         DB::purge('journal_import_history_test');
         DB::setDefaultConnection('journal_import_history_test');
         Storage::fake('local');
+        Storage::fake('user_imports');
         $this->withoutMiddleware([
             \App\Http\Middleware\SetSessionData::class,
             \App\Http\Middleware\Language::class,
@@ -367,6 +368,7 @@ class JournalImportHistoryLifecycleTest extends TestCase
             $table->unsignedInteger('business_id');
             $table->unsignedInteger('entry_index');
             $table->string('source_type');
+            $table->string('source_number')->nullable();
             $table->string('source_action')->nullable();
             $table->longText('entry_data')->nullable();
             $table->string('processing_status')->default('pending');

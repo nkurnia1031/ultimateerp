@@ -172,7 +172,7 @@ class JournalEntryController extends Controller
         }
 
         $request->validate([
-            'journal_file' => 'required|file|mimes:xlsx,xls,csv',
+            'journal_file' => 'required|file|mimes:xlsx,xls,csv|max:15000',
         ]);
 
         $file = $request->file('journal_file');
@@ -3426,6 +3426,10 @@ class JournalEntryController extends Controller
             $filename = substr($path, strlen('uploads/temp/journal_imports/'));
             if ($filename === '' || basename($filename) !== $filename) {
                 return null;
+            }
+            $privatePath = Storage::disk('user_imports')->path('temp/journal_imports/'.$filename);
+            if (is_file($privatePath)) {
+                return $privatePath;
             }
             $root = public_path('uploads/temp/journal_imports');
         } elseif (preg_match('/^[a-zA-Z]:\//', $path) === 1 || Str::startsWith($path, '/')) {

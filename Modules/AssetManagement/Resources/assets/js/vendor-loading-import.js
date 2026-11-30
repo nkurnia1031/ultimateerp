@@ -4,6 +4,7 @@
     var config = window.vendorLoadingImportConfig || {};
     var preview = null;
     var batchId = null;
+    var readOnlyPreview = false;
     var watchTimer = null;
     var activeSheetKey = null;
     var gridApi = null;
@@ -136,7 +137,7 @@
                 gridApi.refreshCells({ force: true });
             }
         }
-        $('#vendor-import-confirm').prop('disabled', allReady === 0);
+        $('#vendor-import-confirm').prop('disabled', allReady === 0 || readOnlyPreview);
     }
 
     function getSheet(key) {
@@ -145,19 +146,20 @@
 
     function renderMetadata(sheet) {
         var meta = sheet.metadata || {};
+        var disabledAttribute = readOnlyPreview ? ' disabled' : '';
         var html = '<div class="row"><div class="col-md-6"><dl class="vendor-import-metadata">' +
             '<dt>Barang</dt><dd>' + escapeHtml(meta.goods_name || '—') + '</dd>' +
             '<dt>Jenis barang</dt><dd>' + escapeHtml(meta.goods_type || '—') + '</dd>' +
             '<dt>Nama kapal</dt><dd>' + escapeHtml(meta.vessel_name || '—') + '</dd>' +
             '<dt>Tujuan</dt><dd>' + escapeHtml(meta.destination || '—') + '</dd>' +
             '</dl></div><div class="col-md-3"><label>Bendera / Supplier</label>' +
-            '<select id="vendor-import-supplier" class="form-control"><option value="">Pilih supplier</option>' +
+            '<select id="vendor-import-supplier" class="form-control"' + disabledAttribute + '><option value="">Pilih supplier</option>' +
             (selectedSupplier(sheet) ? '<option selected value="' + escapeHtml(selectedSupplier(sheet)) + '">' + escapeHtml(meta.supplier_label || 'Supplier terpilih') + '</option>' : '') +
             '</select>';
         if (config.canCreateSupplier && meta.supplier_label) {
-            html += '<label class="vendor-import-create-supplier"><input id="vendor-import-create-supplier" type="checkbox" ' + (creatingSupplier(sheet) ? 'checked' : '') + '> Buat supplier baru dari label “' + escapeHtml(meta.supplier_label) + '”</label>';
+            html += '<label class="vendor-import-create-supplier"><input id="vendor-import-create-supplier" type="checkbox"' + disabledAttribute + ' ' + (creatingSupplier(sheet) ? 'checked' : '') + '> Buat supplier baru dari label “' + escapeHtml(meta.supplier_label) + '”</label>';
         }
-        html += '</div><div class="col-md-3"><label>Customer</label><select id="vendor-import-customer" class="form-control"><option value="">Pilih customer</option>' +
+        html += '</div><div class="col-md-3"><label>Customer</label><select id="vendor-import-customer" class="form-control"' + disabledAttribute + '><option value="">Pilih customer</option>' +
             (selectedCustomer(sheet) ? '<option selected value="' + escapeHtml(selectedCustomer(sheet)) + '">' + escapeHtml(meta.customer_label || 'Customer terpilih') + '</option>' : '') +
             '</select>';
         if (meta.customer_match_status === 'will_create' && config.canCreateCustomer) {
@@ -165,7 +167,7 @@
         } else if (meta.customer_match_status === 'permission_required') {
             html += '<small class="text-warning">Customer belum terdaftar. Pilih customer aktif atau minta izin customer.create.</small>';
         }
-        html += '</div><div class="col-md-12" style="margin-top:12px"><label>Rute Dokumen untuk seluruh sheet</label><select id="vendor-import-route" class="form-control" style="max-width:520px">';
+        html += '</div><div class="col-md-12" style="margin-top:12px"><label>Rute Dokumen untuk seluruh sheet</label><select id="vendor-import-route" class="form-control" style="max-width:520px"' + disabledAttribute + '>';
         var routeValue = selectedRoute(sheet);
         html += '<option value="" ' + (!routeValue ? 'selected' : '') + '>Pilih rute atau keputusan</option>';
         html += '<option value="none" ' + (routeValue === 'none' ? 'selected' : '') + '>Tanpa rute</option>';
@@ -274,7 +276,7 @@
             columnDefs: [
                 { headerName: 'Baris', field: 'source_row', width: 82, pinned: 'left' },
                 { headerName: 'No. Tiket', field: 'ticket_no', width: 138, pinned: 'left' },
-                { headerName: 'Tanggal ✎', field: 'loading_date', width: 145, editable: true, cellClass: 'vendor-import-editable-cell', cellEditor: 'agDateStringCellEditor', cellEditorParams: { min: '1900-01-01', max: '2100-12-31' }, valueFormatter: function (p) { return p.value && dateIsValid(p.value) ? new Date(p.value + 'T00:00:00').toLocaleDateString('id-ID') : (p.value || 'Isi tanggal'); },
+                { headerName: 'Tanggal ✎', field: 'loading_date', width: 145, editable: !readOnlyPreview, cellClass: 'vendor-import-editable-cell', cellEditor: 'agDateStringCellEditor', cellEditorParams: { min: '1900-01-01', max: '2100-12-31' }, valueFormatter: function (p) { return p.value && dateIsValid(p.value) ? new Date(p.value + 'T00:00:00').toLocaleDateString('id-ID') : (p.value || 'Isi tanggal'); },
                     valueSetter: function (p) {
                         var rawValue = p.newValue;
                         var value = rawValue instanceof Date && !Number.isNaN(rawValue.getTime())
@@ -294,12 +296,13 @@
                 { headerName: 'Nett', field: 'net_tons', width: 105, valueFormatter: function (p) { return formatNumber(p.value, 4); } },
                 { headerName: 'Harga / Ton (Rp)', field: 'vendor_rate_per_ton', width: 135, valueFormatter: function (p) { return p.value == null || p.value === '' ? '-' : 'Rp ' + formatNumber(p.value, 0); } },
                 { headerName: 'Total (Rp)', field: 'vendor_total_amount', width: 140, valueFormatter: function (p) { return p.value == null || p.value === '' ? '-' : 'Rp ' + formatNumber(p.value, 0); } },
-                { headerName: 'Kondisi baris', colId: 'row_issue', minWidth: 260, flex: 1, sortable: false, filter: false, valueGetter: function (p) { return issueText(p.data); }, cellStyle: function (p) { return rowReady(p.data, sheet) ? { color: '#247345' } : { color: '#a33c28', whiteSpace: 'normal' }; } }
+                { headerName: 'Kondisi baris', colId: 'row_issue', minWidth: 260, flex: 1, sortable: false, filter: false, valueGetter: function (p) { return issueText(p.data); }, cellRenderer: function (params) { var cell = document.createElement('div'); cell.innerHTML = window.importHistoryMessageCell(params.value || '', 'display'); return cell; }, cellStyle: function (p) { return rowReady(p.data, sheet) ? { color: '#247345' } : { color: '#a33c28', whiteSpace: 'normal' }; } }
             ],
             onCellValueChanged: function (params) { feedback.attr('hidden', true); refreshCounts(); }
         };
         gridApi = window.agGrid.createGrid(gridElement, options);
         $('#vendor-import-missing-date').val(sheetMissingDates[sheet.sheet_key] || '');
+        $('#vendor-import-missing-date, #vendor-import-apply-date').prop('disabled', readOnlyPreview);
         var missing = (sheet.rows || []).filter(function (row) { return !!row.date_missing && !row.loading_date; }).length;
         $('#vendor-import-missing-date').closest('.vendor-import-bulk-date').toggle(missing > 0);
         refreshCounts();
@@ -432,7 +435,10 @@
                     return '<div class="progress"><div class="progress-bar" role="progressbar" aria-valuenow="' + percent + '" aria-valuemin="0" aria-valuemax="100" style="width:' + percent + '%"></div></div><small>' + current + ' / ' + total + ' Â· ' + percent + '%</small>';
                 } },
                 { data: 'result_summary', defaultContent: '-', render: function (value, type) { return type === 'display' ? escapeHtml(value || '-') : (value || ''); } },
-                { data: 'error_message', defaultContent: '', render: function (value, type, row) { var messageText = value || row.last_message || '-'; return type === 'display' ? '<span class="vendor-import-history-message">' + escapeHtml(messageText) + '</span>' : messageText; } },
+                { data: 'error_message', defaultContent: '', render: function (value, type, row) {
+                    var messageText = value || row.last_message || '';
+                    return type === 'display' ? '<span class="vendor-import-history-message">' + window.importHistoryMessageCell(messageText, 'display') + '</span>' : messageText;
+                } },
                 { data: null, searchable: false, orderable: false, render: function (value, type, row) { return type === 'display' ? historyActions(row) : ''; } }
             ]
         });
@@ -448,7 +454,7 @@
             var body = rows.map(function (row) {
                 var doc = row.document_url ? '<a href="' + escapeHtml(row.document_url) + '">' + escapeHtml(row.document_no || ('Dokumen #' + row.document_id)) + '</a>' : (row.document_no ? escapeHtml(row.document_no) : '-');
                 if (row.line_id) doc += '<br><small>Line #' + Number(row.line_id) + '</small>';
-                return '<tr><td>' + escapeHtml(row.sheet || '-') + '</td><td>' + escapeHtml(row.source_row || '-') + '</td><td>' + escapeHtml(row.ticket_no || '-') + '</td><td>' + escapeHtml(row.status || '-') + '</td><td>' + doc + '</td><td>' + escapeHtml(row.error || '-') + '</td></tr>';
+                return '<tr><td>' + escapeHtml(row.sheet || '-') + '</td><td>' + escapeHtml(row.source_row || '-') + '</td><td>' + escapeHtml(row.ticket_no || '-') + '</td><td>' + escapeHtml(row.status || '-') + '</td><td>' + doc + '</td><td>' + window.importHistoryMessageCell(row.error || '-', 'display') + '</td></tr>';
             }).join('');
             $('#vendor-import-detail-table tbody').html(body);
             detailTable = initFleetDataTable('#vendor-import-detail-table', { pageLength: 10, order: [[0, 'asc']], columnDefs: [{ targets: [4, 5], orderable: false }] });
@@ -479,10 +485,15 @@
                 var batch = response.batch || {};
                 renderBatchStatus(batch);
                 if (batch.status === 'preview_ready') {
+                    readOnlyPreview = false;
                     $('#vendor-import-upload-title').text('Workbook sudah dianalisis.');
                     message(true, 'Preview import Loading Vendor sudah siap diperiksa.');
                     fetchPreview(id);
                     return;
+                }
+                if (batch.status === 'queued_import' || batch.status === 'importing') {
+                    readOnlyPreview = true;
+                    if (!preview) fetchPreview(id);
                 }
                 if (['imported', 'partial', 'failed', 'expired', 'reversed'].indexOf(batch.status) !== -1) {
                     if (batch.status === 'imported') {
@@ -540,10 +551,7 @@
                 updateProgressBar($('#vendor-import-upload-bar'), 100, false);
                 $('#vendor-import-upload-title').text('Upload selesai');
                 $('#vendor-import-upload-message').text(response.msg || 'Menunggu analisis workbook.');
-                message(true, response.msg || 'Upload diterima. Analisis berjalan di latar belakang.');
-                if (historyTable) historyTable.ajax.reload();
-                document.getElementById('vendor-import-history').scrollIntoView({ behavior: 'smooth', block: 'start' });
-                watchBatch(batchId);
+                window.location.href = config.formUrl + '?batch_id=' + encodeURIComponent(batchId);
             })
             .fail(function (xhr) { var body = xhr.responseJSON || {}; message(false, body.msg || body.message || 'File belum dapat dipreview.'); })
             .always(function () { button.prop('disabled', false); });
