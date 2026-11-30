@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Contact;
 use App\Services\UserImportBatchService;
 use App\UserImportBatch;
 use Illuminate\Http\UploadedFile;
@@ -96,6 +97,47 @@ class SuratKontrakImportBatchLifecycleTest extends TestCase
         } finally {
             @unlink($safePath);
             @unlink($changedPath);
+        }
+    }
+
+    public function test_contract_batch_revert_restores_profile_fields_filled_on_an_existing_exact_name_contact(): void
+    {
+        $name = 'PT Kontak Kanonis '.strtoupper(bin2hex(random_bytes(3)));
+        $contact = Contact::create([
+            'business_id' => $this->businessId,
+            'type' => 'customer',
+            'name' => $name,
+            'contact_id' => 'CUS-CONTRACT-IDENTITY-'.strtoupper(bin2hex(random_bytes(3))),
+            'mobile' => '089876543210',
+            'email' => null,
+            'created_by' => $this->userId,
+            'is_default' => 0,
+            'balance' => 0,
+            'is_advance' => 0,
+        ]);
+        $path = $this->workbook('Kontrak pakai contact kanonis', $name);
+
+        try {
+            $batch = $this->queuedBatch($path, 'contract-contact-identity');
+            app(SuratKontrakImportBatchService::class)->process($batch);
+            $batch->refresh();
+
+            $this->assertSame('imported', $batch->status);
+            $this->assertSame($name, $contact->fresh()->supplier_business_name);
+            $contract = SuratKontrak::where('import_batch', $batch->id)->firstOrFail();
+            $this->assertSame($contact->id, $contract->contact_id);
+
+            $this->actingAs($this->admin())->withSession($this->businessSession($this->businessId))
+                ->postJson(route('crm.surat-kontrak-import.revert', $batch->id))
+                ->assertOk()->assertJsonPath('status', 'reverted');
+
+            $this->assertDatabaseMissing('surat_kontrak', ['id' => $contract->id]);
+            $this->assertDatabaseHas('contacts', ['id' => $contact->id, 'deleted_at' => null]);
+            $this->assertSame(null, $contact->fresh()->supplier_business_name);
+            $this->assertSame(null, $contact->fresh()->email);
+            $this->assertSame('089876543210', $contact->fresh()->mobile);
+        } finally {
+            @unlink($path);
         }
     }
 

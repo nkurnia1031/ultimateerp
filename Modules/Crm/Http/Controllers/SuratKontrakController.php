@@ -182,7 +182,7 @@ class SuratKontrakController extends Controller
             return $contact->id;
         } else {
             // Jika tidak ditemukan, buat kontak baru
-            $newContact = Contact::create([
+            $newContact = app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
                 'supplier_business_name' => $contactId,
                 'business_id' => $businessId,
                 'type' => 'customer',
@@ -190,7 +190,7 @@ class SuratKontrakController extends Controller
                 'email' => '-',
                 'mobile' => '-',
                 'created_by' => auth()->id(),
-            ]);
+            ], 'crm.contract_form')->contact;
 
             return $newContact->id;
         }

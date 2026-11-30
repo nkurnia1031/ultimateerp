@@ -89,56 +89,53 @@ class ContactUtil extends Util
 
     public function createNewContact($input)
     {
-        //Check Contact id
-        $count = 0;
+        $existingContactId = null;
         if (! empty($input['contact_id'])) {
-            $count = Contact::where('business_id', $input['business_id'])
-                            ->where('contact_id', $input['contact_id'])
-                            ->count();
+            $existingContactId = Contact::where('business_id', $input['business_id'])
+                ->where('contact_id', $input['contact_id'])
+                ->first();
         }
-        if ($count == 0) {
-            //Update reference count
+        $sameNameContactExists = app(\App\Services\ContactIdentityService::class)
+            ->hasExactName((int) $input['business_id'], isset($input['name']) ? (string) $input['name'] : null);
+        if ($existingContactId && (string) $existingContactId->name !== (string) ($input['name'] ?? '') && ! $sameNameContactExists) {
+            throw new \Exception('Contact ID sudah digunakan oleh kontak lain pada bisnis ini.', 1);
+        }
+
+        //Update reference count and generate a contact ID only when the caller did not provide one.
+        if (empty($input['contact_id']) && ! $sameNameContactExists) {
             $ref_count = $this->setAndGetReferenceCount('contacts', $input['business_id']);
-
-            if (empty($input['contact_id'])) {
-                //Generate reference number
-                $input['contact_id'] = $this->generateReferenceNumber('contacts', $ref_count, $input['business_id']);
-            }
-
-            $opening_balance = isset($input['opening_balance']) ? $input['opening_balance'] : 0;
-            if (isset($input['opening_balance'])) {
-                unset($input['opening_balance']);
-            }
-
-            //Assigned the user
-            $assigned_to_users = [];
-            if (! empty($input['assigned_to_users'])) {
-                $assigned_to_users = $input['assigned_to_users'];
-                unset($input['assigned_to_users']);
-            }
-
-            $contact = Contact::create($input);
-
-            //Assigned the user
-            if (! empty($assigned_to_users)) {
-                $contact->userHavingAccess()->sync($assigned_to_users);
-            }
-
-            //Add opening balance
-            if (! empty($opening_balance)) {
-                $transactionUtil = new TransactionUtil();
-                $transactionUtil->createOpeningBalanceTransaction($contact->business_id, $contact->id, $opening_balance, $contact->created_by, false);
-            }
-
-            $output = ['success' => true,
-                'data' => $contact,
-                'msg' => __('contact.added_success'),
-            ];
-
-            return $output;
-        } else {
-            throw new \Exception('Error Processing Request', 1);
+            $input['contact_id'] = $this->generateReferenceNumber('contacts', $ref_count, $input['business_id']);
         }
+
+        $opening_balance = $input['opening_balance'] ?? 0;
+        unset($input['opening_balance']);
+
+        $assigned_to_users = $input['assigned_to_users'] ?? [];
+        unset($input['assigned_to_users']);
+
+        $resolution = app(\App\Services\ContactIdentityService::class)
+            ->resolveOrCreate($input, 'contact.form', ['opening_balance' => $opening_balance]);
+        $contact = $resolution->contact;
+
+        if (! empty($assigned_to_users)) {
+            $contact->userHavingAccess()->syncWithoutDetaching($assigned_to_users);
+        }
+
+        if ($resolution->created && ! empty($opening_balance)) {
+            $transactionUtil = new TransactionUtil();
+            $transactionUtil->createOpeningBalanceTransaction($contact->business_id, $contact->id, $opening_balance, $contact->created_by, false);
+        }
+
+        return [
+            'success' => true,
+            'data' => $contact,
+            'created' => $resolution->created,
+            'filled_fields' => $resolution->filledFields,
+            'identity_conflicts' => $resolution->conflicts,
+            'msg' => $resolution->created
+                ? __('contact.added_success')
+                : (! empty($resolution->conflicts) ? __('contact.identity_conflict_review') : __('contact.identity_reused')),
+        ];
     }
 
     public function updateContact($input, $id, $business_id)

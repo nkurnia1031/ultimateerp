@@ -19,6 +19,8 @@ class Contact extends Authenticatable
      */
     protected $guarded = ['id'];
 
+    protected $hidden = ['active_name_hash'];
+
     /**
      * The attributes that should be cast to native types.
      *

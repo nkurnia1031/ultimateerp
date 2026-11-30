@@ -61,7 +61,7 @@ class BusinessUtil extends Util
             'contact_id' => $contact_id,
             'credit_limit' => 0,
         ];
-        Contact::create($customer);
+        app(\App\Services\ContactIdentityService::class)->resolveOrCreate($customer, 'business.default_contact');
 
         //create default invoice setting for new business
         InvoiceScheme::create(['name' => 'Default',

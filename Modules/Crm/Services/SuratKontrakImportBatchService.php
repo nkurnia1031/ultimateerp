@@ -140,7 +140,7 @@ class SuratKontrakImportBatchService
                                 ->first();
                             $createdContact = false;
                             if (! $contact) {
-                                $contact = Contact::create([
+                                $resolution = app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
                                     'supplier_business_name' => $contactName,
                                     'business_id' => $batch->business_id,
                                     'type' => 'customer',
@@ -148,8 +148,13 @@ class SuratKontrakImportBatchService
                                     'email' => '-',
                                     'mobile' => '-',
                                     'created_by' => $batch->created_by,
+                                ], 'crm.contract_import', [
+                                    'batch_id' => (int) $batch->id,
+                                    'source_row' => $rowNumber,
+                                    'sheet' => $sheetName,
                                 ]);
-                                $createdContact = true;
+                                $contact = $resolution->contact;
+                                $createdContact = $resolution->created;
                             }
 
                             $contract = SuratKontrak::create([
@@ -298,6 +303,11 @@ class SuratKontrakImportBatchService
             foreach ($contracts as $outcome) {
                 SuratKontrak::where('business_id', $batch->business_id)->whereKey($outcome['record_id'])->delete();
             }
+            app(\App\Services\ContactIdentityService::class)->restoreImportBatchChanges(
+                (int) $batch->business_id,
+                (int) $batch->id,
+                collect($results['created_contacts'] ?? [])->pluck('id')->map(fn ($id) => (int) $id)->all()
+            );
             foreach (($results['created_contacts'] ?? []) as $snapshot) {
                 Contact::where('business_id', $batch->business_id)->whereKey($snapshot['id'])->delete();
             }

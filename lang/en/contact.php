@@ -26,6 +26,8 @@ return [
     'alternate_contact_number' => 'Alternate contact number',
     'edit_contact' => 'Edit contact',
     'added_success' => 'Contact added successfully',
+    'identity_reused' => 'An existing contact with the same exact name was reused.',
+    'identity_conflict_review' => 'An existing contact with the same exact name was reused; conflicting fields were recorded for review.',
     'updated_success' => 'Contact updated successfully',
     'deleted_success' => 'Contact deleted successfully',
     'add_new_customer' => 'Add new customer',

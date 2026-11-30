@@ -551,7 +551,7 @@ class ImportSalesController extends Controller
                 if (request()->is('import-pembelian')) {
                     $type = 'supplier';
                 }
-                $contact = Contact::create([
+                $resolution = app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
                     'business_id' => $business_id,
                     'type' => $type,
                     'name' => $customer_name,
@@ -559,8 +559,11 @@ class ImportSalesController extends Controller
                     'email' => $first_sell_line['customer_email'],
                     'mobile' => $first_sell_line['customer_phone_number'],
                     'created_by' => auth()->user()->id,
-                ]);
-                $this->trackImportBatchValue('contact_ids', (int) $contact->id);
+                ], 'sales.import');
+                $contact = $resolution->contact;
+                if ($resolution->created) {
+                    $this->trackImportBatchValue('contact_ids', (int) $contact->id);
+                }
             }
 
             $sale_data = [

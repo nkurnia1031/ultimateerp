@@ -1566,7 +1566,7 @@ class ExpenseController extends Controller
                             ->first();
                     }
                     if (empty($contact)) {
-                        $contact = Contact::create([
+                        $contact = app(\App\Services\ContactIdentityService::class)->resolveOrCreate([
                             'business_id' => $business_id,
                             'type' => 'both',
                             'name' =>  $contact_id,
@@ -1574,7 +1574,7 @@ class ExpenseController extends Controller
                             'email' => ' ',
                             'mobile' => ' ',
                             'created_by' => auth()->user()->id,
-                        ]);
+                        ], 'expense.legacy_import')->contact;
                     }
                     $contact_id =  $contact->id;
                     // if ($expense_array['ref_no'] == '17619') {

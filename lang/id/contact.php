@@ -26,6 +26,8 @@ return [
     'alternate_contact_number' => 'Nomor kontak alternatif',
     'edit_contact' => 'Edit kontak',
     'added_success' => 'Kontak berhasil ditambahkan',
+    'identity_reused' => 'Kontak yang sudah ada dengan nama persis sama digunakan kembali.',
+    'identity_conflict_review' => 'Kontak yang sudah ada dengan nama persis sama digunakan; kolom yang berbeda dicatat untuk ditinjau.',
     'updated_success' => 'Kontak berhasil diperbarui',
     'deleted_success' => 'Kontak berhasil dihapus',
     'add_new_customer' => 'Tambahkan pelanggan baru',
