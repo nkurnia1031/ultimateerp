@@ -106,8 +106,15 @@ class ContactCsvImportBatchService
                         ? Contact::where('business_id', $batch->business_id)->where('contact_id', $contactKey)->first()
                         : null;
                     if ($existing) {
-                        $expectedName = trim((string) ($formatted['name'] ?? ''));
-                        if ($existing->name !== $expectedName) {
+                        $expectedIdentity = Contact::normalizedBusinessIdentityName(
+                            isset($formatted['name']) ? (string) $formatted['name'] : null,
+                            isset($formatted['supplier_business_name']) ? (string) $formatted['supplier_business_name'] : null
+                        );
+                        $existingIdentity = Contact::normalizedBusinessIdentityName(
+                            $existing->name,
+                            $existing->supplier_business_name
+                        );
+                        if ($existingIdentity !== $expectedIdentity) {
                             throw new \InvalidArgumentException('Contact ID sudah dipakai oleh kontak lain pada bisnis ini.');
                         }
                     }
@@ -117,7 +124,11 @@ class ContactCsvImportBatchService
                         $openingBalance = (float) ($data['opening_balance'] ?? 0);
                         unset($data['opening_balance']);
                         $sameNameExists = app(ContactIdentityService::class)
-                            ->hasExactName((int) $batch->business_id, isset($data['name']) ? (string) $data['name'] : null);
+                            ->hasIdentity(
+                                (int) $batch->business_id,
+                                isset($data['name']) ? (string) $data['name'] : null,
+                                isset($data['supplier_business_name']) ? (string) $data['supplier_business_name'] : null
+                            );
                         if (empty($data['contact_id']) && ! $sameNameExists) {
                             $counter = $this->commonUtil->setAndGetReferenceCount('contacts', $batch->business_id);
                             $data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $counter, $batch->business_id);

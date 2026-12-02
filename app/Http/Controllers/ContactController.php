@@ -958,7 +958,9 @@ class ContactController extends Controller
                 \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
 
                 $output = ['success' => false,
-                    'msg' => __('messages.something_went_wrong'),
+                    'msg' => $e instanceof \App\Services\ContactIdentityConflictException
+                        ? $e->getMessage()
+                        : __('messages.something_went_wrong'),
                 ];
             }
 
@@ -1347,7 +1349,11 @@ class ContactController extends Controller
                         $ref_count = $this->transactionUtil->setAndGetReferenceCount('contacts');
                         //Set contact id if empty
                         $sameNameExists = app(\App\Services\ContactIdentityService::class)
-                            ->hasExactName((int) $business_id, isset($contact_data['name']) ? (string) $contact_data['name'] : null);
+                            ->hasIdentity(
+                                (int) $business_id,
+                                isset($contact_data['name']) ? (string) $contact_data['name'] : null,
+                                isset($contact_data['supplier_business_name']) ? (string) $contact_data['supplier_business_name'] : null
+                            );
                         if (empty($contact_data['contact_id']) && ! $sameNameExists) {
                             $contact_data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $ref_count);
                         }
@@ -1614,7 +1620,11 @@ class ContactController extends Controller
                 $data['mobile'] = 0;
 
                 $sameNameExists = app(\App\Services\ContactIdentityService::class)
-                    ->hasExactName((int) $business->id, isset($data['name']) ? (string) $data['name'] : null);
+                    ->hasIdentity(
+                        (int) $business->id,
+                        isset($data['name']) ? (string) $data['name'] : null,
+                        isset($data['supplier_business_name']) ? (string) $data['supplier_business_name'] : null
+                    );
                 if (! $sameNameExists) {
                     $ref_count = $this->commonUtil->setAndGetReferenceCount('contacts', $business->id);
                     $data['contact_id'] = $this->commonUtil->generateReferenceNumber('contacts', $ref_count, $business->id);

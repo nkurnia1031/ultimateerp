@@ -123,7 +123,11 @@ class CrmContact extends Contact
         }
 
         $sameNameExists = app(\App\Services\ContactIdentityService::class)
-            ->hasExactName((int) $input['business_id'], isset($input['name']) ? (string) $input['name'] : null);
+            ->hasIdentity(
+                (int) $input['business_id'],
+                isset($input['name']) ? (string) $input['name'] : null,
+                isset($input['supplier_business_name']) ? (string) $input['supplier_business_name'] : null
+            );
         if ($existingContactId && (string) $existingContactId->name !== (string) ($input['name'] ?? '') && ! $sameNameExists) {
             throw new \Exception('Contact ID sudah digunakan oleh kontak lain pada bisnis ini.', 1);
         }

@@ -96,7 +96,11 @@ class ContactUtil extends Util
                 ->first();
         }
         $sameNameContactExists = app(\App\Services\ContactIdentityService::class)
-            ->hasExactName((int) $input['business_id'], isset($input['name']) ? (string) $input['name'] : null);
+            ->hasIdentity(
+                (int) $input['business_id'],
+                isset($input['name']) ? (string) $input['name'] : null,
+                isset($input['supplier_business_name']) ? (string) $input['supplier_business_name'] : null
+            );
         if ($existingContactId && (string) $existingContactId->name !== (string) ($input['name'] ?? '') && ! $sameNameContactExists) {
             throw new \Exception('Contact ID sudah digunakan oleh kontak lain pada bisnis ini.', 1);
         }
@@ -140,16 +144,38 @@ class ContactUtil extends Util
 
     public function updateContact($input, $id, $business_id)
     {
-        $count = 0;
-        //Check Contact id
-        if (! empty($input['contact_id'])) {
-            $count = Contact::where('business_id', $business_id)
-                    ->where('contact_id', $input['contact_id'])
-                    ->where('id', '!=', $id)
-                    ->count();
-        }
+        return DB::transaction(function () use ($input, $id, $business_id) {
+            $contact = Contact::where('business_id', $business_id)->findOrFail($id);
 
-        if ($count == 0) {
+            $nextName = array_key_exists('name', $input) ? $input['name'] : $contact->name;
+            $nextSupplierBusinessName = array_key_exists('supplier_business_name', $input)
+                ? $input['supplier_business_name']
+                : $contact->supplier_business_name;
+            $currentIdentity = Contact::normalizedBusinessIdentityName($contact->name, $contact->supplier_business_name);
+            $nextIdentity = Contact::normalizedBusinessIdentityName($nextName, $nextSupplierBusinessName);
+
+            if ($nextIdentity !== $currentIdentity) {
+                app(\App\Services\ContactIdentityService::class)->assertIdentityAvailable(
+                    (int) $business_id,
+                    isset($nextName) ? (string) $nextName : null,
+                    isset($nextSupplierBusinessName) ? (string) $nextSupplierBusinessName : null,
+                    (int) $contact->id
+                );
+            }
+
+            $count = 0;
+            //Check Contact id
+            if (! empty($input['contact_id'])) {
+                $count = Contact::where('business_id', $business_id)
+                        ->where('contact_id', $input['contact_id'])
+                        ->where('id', '!=', $id)
+                        ->count();
+            }
+
+            if ($count !== 0) {
+                throw new \Exception('Error Processing Request', 1);
+            }
+
             //Get opening balance if exists
             $ob_transaction = Transaction::where('contact_id', $id)
                                     ->where('type', 'opening_balance')
@@ -167,7 +193,6 @@ class ContactUtil extends Util
                 unset($input['assigned_to_users']);
             }
 
-            $contact = Contact::where('business_id', $business_id)->findOrFail($id);
             foreach ($input as $key => $value) {
                 $contact->$key = $value;
             }
@@ -201,11 +226,9 @@ class ContactUtil extends Util
                 'msg' => __('contact.updated_success'),
                 'data' => $contact,
             ];
-        } else {
-            throw new \Exception('Error Processing Request', 1);
-        }
 
-        return $output;
+            return $output;
+        });
     }
 
     public function getContactQuery($business_id, $type, $contact_ids = [])

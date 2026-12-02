@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Contact;
+use App\Services\ContactIdentityConflictException;
 use App\Services\ContactIdentityService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -77,8 +78,9 @@ class ContactIdentityServiceTest extends TestCase
             'name' => strtolower($name),
             'created_by' => $this->userId,
         ], 'contact.identity_test');
-        $this->assertTrue($caseVariant->created);
-        $this->assertNotSame($canonical->id, $caseVariant->contact->id);
+        $this->assertFalse($caseVariant->created);
+        $this->assertSame($canonical->id, $caseVariant->contact->id);
+        $this->assertSame(1, Contact::where('business_id', $this->businessId)->whereRaw('LOWER(name) = ?', [strtolower($name)])->count());
 
         $otherBusinessId = $this->createAnotherBusiness();
         $otherBusinessResolution = app(ContactIdentityService::class)->resolveOrCreate([
@@ -92,6 +94,71 @@ class ContactIdentityServiceTest extends TestCase
         $this->assertTrue($otherBusinessResolution->created);
         $this->assertNotSame($canonical->id, $otherBusinessResolution->contact->id);
         $this->assertSame($otherBusinessId, (int) $otherBusinessResolution->contact->business_id);
+    }
+
+    public function test_resolver_matches_company_name_across_name_and_supplier_business_name_fields(): void
+    {
+        $canonical = $this->contact($this->businessId, 'PT. JATIM PROPERTINDO JAYA', 'CUS-JATIM');
+
+        $resolution = app(ContactIdentityService::class)->resolveOrCreate([
+            'business_id' => $this->businessId,
+            'type' => 'supplier',
+            'name' => null,
+            'supplier_business_name' => 'Pt. Jatim Propertindo Jaya',
+            'created_by' => $this->userId,
+        ], 'contact.identity_test');
+
+        $this->assertFalse($resolution->created);
+        $this->assertSame($canonical->id, $resolution->contact->id);
+        $this->assertSame('both', $resolution->contact->type);
+        $this->assertSame('Pt. Jatim Propertindo Jaya', $resolution->contact->supplier_business_name);
+    }
+
+    public function test_project_customer_dropdown_collapses_case_and_cross_field_company_duplicates(): void
+    {
+        $canonical = $this->contact($this->businessId, 'PT. JATIM PROPERTINDO JAYA', 'CUS-JATIM');
+        $duplicate = Contact::create([
+            'business_id' => $this->businessId,
+            'type' => 'customer',
+            'name' => null,
+            'supplier_business_name' => 'Pt. Jatim Propertindo Jaya',
+            'contact_id' => 'CUS-JATIM-DUP',
+            'created_by' => $this->userId,
+            'is_default' => 0,
+            'balance' => 0,
+            'is_advance' => 0,
+        ]);
+
+        $customers = Contact::customersDropdown($this->businessId, false, true, true);
+
+        $this->assertCount(1, $customers);
+        $this->assertArrayHasKey($canonical->id, $customers->all());
+        $this->assertSame('PT. JATIM PROPERTINDO JAYA (CUS-JATIM)', $customers->get($canonical->id));
+
+        $editCustomers = Contact::customersDropdown($this->businessId, false, true, true, $duplicate->id);
+        $this->assertCount(1, $editCustomers);
+        $this->assertArrayHasKey($duplicate->id, $editCustomers->all());
+        $this->assertSame('PT. Jatim Propertindo Jaya (CUS-JATIM-DUP)', $editCustomers->get($duplicate->id));
+    }
+
+    public function test_contact_update_rejects_changing_to_an_existing_company_identity(): void
+    {
+        $existing = $this->contact($this->businessId, 'PT. JATIM PROPERTINDO JAYA', 'CUS-JATIM');
+        $toUpdate = $this->contact($this->businessId, 'PT. LAMA SEJAHTERA', 'CUS-LAMA');
+
+        try {
+            app(\App\Utils\ContactUtil::class)->updateContact([
+                'name' => null,
+                'supplier_business_name' => 'Pt. Jatim Propertindo Jaya',
+                'type' => 'customer',
+            ], $toUpdate->id, $this->businessId);
+            $this->fail('An update must not create a case-insensitive duplicate company identity.');
+        } catch (ContactIdentityConflictException $exception) {
+            $this->assertSame('Nama perusahaan sudah digunakan oleh kontak lain di bisnis ini.', $exception->getMessage());
+        }
+
+        $this->assertSame('PT. LAMA SEJAHTERA', $toUpdate->fresh()->name);
+        $this->assertSame('PT. JATIM PROPERTINDO JAYA', $existing->fresh()->name);
     }
 
     public function test_blank_and_soft_deleted_names_are_outside_the_unique_identity_key(): void

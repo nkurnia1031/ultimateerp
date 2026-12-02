@@ -256,11 +256,12 @@ class Contact extends Authenticatable
      * @param $prepend_none = true (boolean)
      * @return array users
      */
-    public static function customersDropdown($business_id, $prepend_none = true, $append_id = true)
+    public static function customersDropdown($business_id, $prepend_none = true, $append_id = true, $collapseIdentity = false, ?int $preserveContactId = null)
     {
         $all_contacts = Contact::where('contacts.business_id', $business_id)
             ->whereIn('contacts.type', ['customer', 'both'])
-            ->active();
+            ->active()
+            ->orderBy('contacts.id');
 
         $all_contacts->select([
             'contacts.id',
@@ -279,7 +280,45 @@ class Contact extends Authenticatable
             $all_contacts->onlyOwnContact();
         }
 
-        $customers = $all_contacts->get()->mapWithKeys(function ($contact) use ($append_id) {
+        $contactRows = $all_contacts->get();
+        if ($collapseIdentity) {
+            $preferredIds = [];
+            if ($preserveContactId !== null) {
+                $selectedContact = $contactRows->firstWhere('id', $preserveContactId);
+                if ($selectedContact) {
+                    $identity = self::normalizedBusinessIdentityName($selectedContact->name, $selectedContact->supplier_business_name);
+                    if ($identity !== '') {
+                        $preferredIds[$identity] = (int) $selectedContact->id;
+                    }
+                }
+            }
+
+            if ($preferredIds !== []) {
+                $contactRows = $contactRows->sortBy(function ($contact) use ($preferredIds) {
+                    $identity = self::normalizedBusinessIdentityName($contact->name, $contact->supplier_business_name);
+
+                    return [($preferredIds[$identity] ?? null) === (int) $contact->id ? 0 : 1, (int) $contact->id];
+                })->values();
+            }
+
+            $seenIdentities = [];
+            $contactRows = $contactRows->filter(function ($contact) use (&$seenIdentities) {
+                $identity = self::normalizedBusinessIdentityName($contact->name, $contact->supplier_business_name);
+                if ($identity === '') {
+                    return true;
+                }
+
+                if (isset($seenIdentities[$identity])) {
+                    return false;
+                }
+
+                $seenIdentities[$identity] = true;
+
+                return true;
+            });
+        }
+
+        $customers = $contactRows->mapWithKeys(function ($contact) use ($append_id) {
             return [$contact->id => self::formatCustomerDropdownLabel($contact, $append_id)];
         });
 
@@ -289,6 +328,20 @@ class Contact extends Authenticatable
         }
 
         return $customers;
+    }
+
+    public static function businessIdentityName(?string $name, ?string $supplierBusinessName): string
+    {
+        $businessName = trim((string) $supplierBusinessName);
+
+        return $businessName !== '' ? $businessName : trim((string) $name);
+    }
+
+    public static function normalizedBusinessIdentityName(?string $name, ?string $supplierBusinessName): string
+    {
+        $identityName = self::businessIdentityName($name, $supplierBusinessName);
+
+        return $identityName === '' ? '' : mb_strtolower($identityName, 'UTF-8');
     }
 
     protected static function formatCustomerDropdownLabel($contact, $append_id = true)
@@ -315,10 +368,21 @@ class Contact extends Authenticatable
             $name = $value('name');
         }
 
-        $parts = array_values(array_unique(array_filter(
-            [$businessName, $name],
-            fn ($part) => $part !== ''
-        ), SORT_REGULAR));
+        $parts = [];
+        $seenParts = [];
+        foreach ([$businessName, $name] as $part) {
+            if ($part === '') {
+                continue;
+            }
+
+            $normalizedPart = mb_strtolower($part, 'UTF-8');
+            if (isset($seenParts[$normalizedPart])) {
+                continue;
+            }
+
+            $seenParts[$normalizedPart] = true;
+            $parts[] = $part;
+        }
         $label = implode(' - ', $parts);
 
         if ($label === '') {

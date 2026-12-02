@@ -4,7 +4,7 @@ Istilah domain untuk fitur penjualan dan import akuntansi.
 
 | Istilah | Definisi |
 |---|---|
-| Identitas kontak | Kontak yang belum dihapus dengan nama persis sama dalam satu business diperlakukan sebagai pihak yang sama. ID tertua menjadi identitas; perbedaan informasi kontak disimpan sebagai konflik untuk ditinjau. Nama yang sama di business berbeda tetap menjadi identitas terpisah. |
+| Identitas kontak | Kontak aktif dalam satu business dengan nama perusahaan sama tanpa membedakan kapitalisasi diperlakukan sebagai pihak yang sama; `supplier_business_name` dipakai bila terisi, selain itu `name`. ID tertua menjadi identitas; perbedaan informasi kontak disimpan sebagai konflik untuk ditinjau. Identitas yang sama di business berbeda tetap terpisah. |
 | Transaksi sumber | Record bisnis—misalnya Sales, Purchase, Expense, payment, bank, atau stock transaction—yang dirujuk oleh tipe dan nomor dokumen pada workbook Journal. Import legacy menautkan atau melengkapi record yang cocok secara unik, dan membuat record baru hanya bila detail wajib tersedia. Jika relasi operasional ambigu atau tidak lengkap, posting Journal tetap masuk ke GL dan relasi yang belum terselesaikan dicatat di crosswalk/audit tanpa antrean review per baris. |
 | Entri Journal import | Satu grup baris akun GL untuk satu referensi sumber pada workbook, berisi tipe, nomor, tanggal, deskripsi, debit, dan kredit. Entri ini tetap dapat diimport sebagai GL meskipun transaksi sumber tidak ditemukan. |
 | Klasifikasi akun pajak | Pengenalan komponen pajak dari nama akun GL dan sisi debit/kreditnya. VAT In adalah pajak masukan di sisi debit; VAT Out adalah pajak keluaran di sisi kredit. Nama akun tidak menetapkan TaxRate atau grup pajak tetap. |

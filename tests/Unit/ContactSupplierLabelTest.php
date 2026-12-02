@@ -76,6 +76,11 @@ class ContactSupplierLabelTest extends TestCase
                 'name' => 'Customer A',
                 'contact_id' => 'C007',
             ], 'PT Contoh - Customer A'],
+            'same company name with different letter case' => [[
+                'id' => 13,
+                'supplier_business_name' => 'PT. Jatim Propertindo Jaya',
+                'name' => 'PT. JATIM PROPERTINDO JAYA',
+            ], 'PT. Jatim Propertindo Jaya'],
             'trim whitespace and use customer name' => [[
                 'id' => 8,
                 'supplier_business_name' => '  ',

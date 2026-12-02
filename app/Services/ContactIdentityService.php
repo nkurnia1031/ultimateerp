@@ -6,7 +6,6 @@ use App\Contact;
 use Spatie\Activitylog\Models\Activity;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 class ContactIdentityService
 {
@@ -32,9 +31,9 @@ class ContactIdentityService
     ];
 
     /**
-     * Reuse the oldest non-deleted Contact for an exact name inside the same business.
+     * Reuse the oldest non-deleted Contact for the same normalized business identity.
      * Fill only blank profile fields and retain conflicting incoming values in the
-     * Contact activity log. The database unique key closes the concurrent-insert race.
+     * Contact activity log. A unique database identity row serializes concurrent creation.
      */
     public function resolveOrCreate(array $attributes, string $source, array $context = []): ContactIdentityResolution
     {
@@ -43,20 +42,22 @@ class ContactIdentityService
             throw new \InvalidArgumentException('Business ID wajib diisi untuk membuat Contact.');
         }
 
-        $name = (string) ($attributes['name'] ?? '');
+        $name = Contact::businessIdentityName(
+            isset($attributes['name']) ? (string) $attributes['name'] : null,
+            isset($attributes['supplier_business_name']) ? (string) $attributes['supplier_business_name'] : null
+        );
         if ($this->isBlankName($name)) {
             return new ContactIdentityResolution(Contact::create($attributes), true);
         }
 
         return DB::transaction(function () use ($attributes, $businessId, $name, $source, $context) {
+            $this->lockIdentity($businessId, $name);
             $matches = $this->matchingContacts($businessId, $name)->lockForUpdate()->get();
+            $contact = $matches->first();
             if ($matches->count() > 1) {
-                throw new RuntimeException(
-                    'Terdapat lebih dari satu Contact yang belum dihapus dengan nama persis sama. Jalankan rekonsiliasi Contact sebelum membuat Contact baru.'
-                );
+                $context['duplicate_identity_contact_ids'] = $matches->skip(1)->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
             }
 
-            $contact = $matches->first();
             if (! $contact) {
                 try {
                     return new ContactIdentityResolution(Contact::create($attributes), true);
@@ -78,19 +79,26 @@ class ContactIdentityService
 
     private function matchingContacts(int $businessId, string $name)
     {
+        $normalizedName = Contact::normalizedBusinessIdentityName($name, null);
+
         return Contact::query()
             ->where('business_id', $businessId)
-            ->whereRaw('BINARY contacts.name = BINARY ?', [$name])
+            ->whereRaw("BINARY LOWER(COALESCE(NULLIF(TRIM(contacts.supplier_business_name), ''), NULLIF(TRIM(contacts.name), ''))) = BINARY ?", [$normalizedName])
             ->orderBy('id');
     }
 
-    public function findExactName(int $businessId, ?string $name, ?int $exceptContactId = null): ?Contact
+    public function findIdentity(int $businessId, ?string $name, ?string $supplierBusinessName = null, ?int $exceptContactId = null): ?Contact
     {
-        if ($businessId < 1 || $this->isBlankName($name)) {
+        if ($businessId < 1) {
             return null;
         }
 
-        $query = $this->matchingContacts($businessId, (string) $name);
+        $identityName = Contact::businessIdentityName($name, $supplierBusinessName);
+        if ($this->isBlankName($identityName)) {
+            return null;
+        }
+
+        $query = $this->matchingContacts($businessId, $identityName);
         if ($exceptContactId !== null) {
             $query->where('id', '!=', $exceptContactId);
         }
@@ -98,9 +106,71 @@ class ContactIdentityService
         return $query->first();
     }
 
+    public function hasIdentity(int $businessId, ?string $name, ?string $supplierBusinessName = null, ?int $exceptContactId = null): bool
+    {
+        return $this->findIdentity($businessId, $name, $supplierBusinessName, $exceptContactId) !== null;
+    }
+
+    public function assertIdentityAvailable(int $businessId, ?string $name, ?string $supplierBusinessName = null, ?int $exceptContactId = null): void
+    {
+        $identityName = Contact::businessIdentityName($name, $supplierBusinessName);
+        if ($businessId < 1 || $this->isBlankName($identityName)) {
+            return;
+        }
+
+        $this->lockIdentity($businessId, $identityName);
+
+        $match = $this->matchingContacts($businessId, $identityName)
+            ->when($exceptContactId !== null, fn ($query) => $query->where('id', '!=', $exceptContactId))
+            ->lockForUpdate()
+            ->first();
+
+        if ($match) {
+            throw new ContactIdentityConflictException('Nama perusahaan sudah digunakan oleh kontak lain di bisnis ini.');
+        }
+    }
+
+    public function findCustomerIdentity(int $businessId, ?string $name, ?string $supplierBusinessName = null): ?Contact
+    {
+        $identityName = Contact::businessIdentityName($name, $supplierBusinessName);
+        if ($businessId < 1 || $this->isBlankName($identityName)) {
+            return null;
+        }
+
+        return $this->matchingContacts($businessId, $identityName)
+            ->whereIn('type', ['customer', 'both'])
+            ->first();
+    }
+
+    /** @deprecated Use findIdentity(); this method now applies normalized business identity matching. */
+    public function findExactName(int $businessId, ?string $name, ?int $exceptContactId = null): ?Contact
+    {
+        return $this->findIdentity($businessId, $name, null, $exceptContactId);
+    }
+
+    /** @deprecated Use hasIdentity(); this method now applies normalized business identity matching. */
     public function hasExactName(int $businessId, ?string $name, ?int $exceptContactId = null): bool
     {
-        return $this->findExactName($businessId, $name, $exceptContactId) !== null;
+        return $this->hasIdentity($businessId, $name, null, $exceptContactId);
+    }
+
+    private function lockIdentity(int $businessId, string $identityName): void
+    {
+        $normalizedName = Contact::normalizedBusinessIdentityName($identityName, null);
+        $identityHash = hash('sha256', $normalizedName);
+
+        DB::table('contact_identity_locks')->insertOrIgnore([
+            'business_id' => $businessId,
+            'identity_hash' => $identityHash,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('contact_identity_locks')
+            ->where('business_id', $businessId)
+            ->where('identity_hash', $identityHash)
+            ->lockForUpdate()
+            ->first();
     }
 
     private function reuse(Contact $contact, array $attributes, string $source, array $context): ContactIdentityResolution
@@ -228,6 +298,7 @@ class ContactIdentityService
                 'source_user_id' => $attributes['created_by'] ?? null,
                 'source_batch_id' => $context['batch_id'] ?? ($attributes['user_import_batch_id'] ?? null),
                 'source_row' => $context['source_row'] ?? ($attributes['user_import_source_id'] ?? null),
+                'duplicate_identity_contact_ids' => $context['duplicate_identity_contact_ids'] ?? [],
                 'filled_fields' => array_keys($changes),
                 'changes' => $changeSnapshots,
                 'conflicts' => $conflicts,

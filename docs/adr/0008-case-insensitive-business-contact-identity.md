@@ -1,0 +1,5 @@
+# Case-insensitive business Contact identity
+
+Exact byte-for-byte `contacts.name` matching allowed one company to appear twice when casing differed or one record stored the company in `supplier_business_name`. Define the Contact identity as trimmed `supplier_business_name` when present, otherwise trimmed `name`, and compare it case-insensitively within one business. Preserve the canonical Contact's stored casing and keep the lowest Contact ID; a unique database identity-lock row serializes resolver writes, including when called inside a larger transaction. Project creation shows the lowest Contact ID for each identity. Project editing keeps the currently linked Contact ID as the sole option for that identity, so an unrelated save does not silently rewrite historical references.
+
+**Consequences:** Two distinct parties with the same normalized business name inside one business are treated as the same identity until a stronger identity model exists. Existing duplicate Contact records and their references require explicit reconciliation; matching a new request does not rewrite or merge their history.

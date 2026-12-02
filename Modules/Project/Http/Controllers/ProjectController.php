@@ -288,7 +288,7 @@ class ProjectController extends Controller
         }
 
         $users = User::forDropdown($business_id, false);
-        $customers = Contact::customersDropdown($business_id, false);
+        $customers = Contact::customersDropdown($business_id, false, true, true);
         $statuses = Project::statusDropdown();
         $categories = ProjectCategory::forDropdown($business_id, 'project');
 
@@ -521,12 +521,12 @@ class ProjectController extends Controller
         }
 
         $users = User::forDropdown($business_id, false);
-        $customers = Contact::customersDropdown($business_id, false);
         $statuses = Project::statusDropdown();
         $categories = ProjectCategory::forDropdown($business_id, 'project');
         $project = Project::with('members', 'categories')
                         ->where('business_id', $business_id)
                         ->findOrFail($id);
+        $customers = Contact::customersDropdown($business_id, false, true, true, $project->contact_id ? (int) $project->contact_id : null);
 
         return view('project::project.edit')
             ->with(compact('users', 'customers', 'statuses', 'project', 'categories'));
