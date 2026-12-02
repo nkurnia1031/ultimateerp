@@ -29,6 +29,8 @@ class ContactIdentityAuditService
         ['transactions', 'contact_id'],
         ['transaction_payments', 'payment_for'],
         ['crm_call_logs', 'contact_id'],
+        ['solar_mess', 'customer_id'],
+        ['solar_pool', 'customer_id'],
     ];
 
     public const LIST_REFERENCE_COLUMNS = [
