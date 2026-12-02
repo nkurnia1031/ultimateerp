@@ -121,6 +121,53 @@ class ContactIdentityMergeCommandTest extends TestCase
         $this->assertSame(2, DB::table('contacts')->where('business_id', $this->businessId)->whereNull('deleted_at')->count());
     }
 
+    public function test_apply_moves_solar_pool_and_mess_customer_contact_references(): void
+    {
+        $tables = ['solar_mess', 'solar_pool'];
+        foreach ($tables as $table) {
+            if (Schema::hasTable($table)) {
+                $this->markTestSkipped('Solar ledger tables already exist in this test schema.');
+            }
+        }
+
+        foreach ($tables as $table) {
+            Schema::create($table, function (Blueprint $blueprint): void {
+                $blueprint->bigIncrements('id');
+                $blueprint->unsignedBigInteger('customer_id')->nullable();
+            });
+        }
+
+        try {
+            [$canonical, $duplicate] = $this->duplicateContacts();
+            $solarRows = [];
+            foreach ($tables as $table) {
+                $solarRows[$table] = (int) DB::table($table)->insertGetId([
+                    'customer_id' => $duplicate->id,
+                ]);
+            }
+
+            $audit = app(\App\Services\ContactIdentityAuditService::class)->audit($this->businessId);
+            $this->assertSame([], $audit['unclassified_reference_columns']);
+
+            $exitCode = Artisan::call('contacts:merge-identities', [
+                '--business-id' => $this->businessId,
+                '--apply' => true,
+                '--backup-confirmed' => true,
+                '--backup-reference' => 'backup://contact-identity-test-solar-customer-refs',
+            ]);
+
+            $this->assertSame(0, $exitCode, Artisan::output());
+            foreach ($tables as $table) {
+                $this->assertSame($canonical->id, (int) DB::table($table)->where('id', $solarRows[$table])->value('customer_id'));
+            }
+            $this->assertNotNull(DB::table('contacts')->where('id', $duplicate->id)->value('deleted_at'));
+        } finally {
+            foreach ($tables as $table) {
+                Schema::dropIfExists($table);
+            }
+        }
+    }
+
     public function test_apply_requires_backup_confirmation_and_explicit_target(): void
     {
         [$canonical, $duplicate] = $this->duplicateContacts();
