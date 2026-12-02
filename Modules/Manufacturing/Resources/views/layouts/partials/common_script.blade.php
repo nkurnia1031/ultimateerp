@@ -106,7 +106,7 @@
 
 	$(document).on('shown.bs.modal', '#recipe_modal', function(){
 		initSelect2($(this).find('#variation_id'), $('#recipe_modal'));
-        $(this).find('#copy_recipe_id').select2();
+        $(this).find('#copy_recipe_id').select2({ dropdownParent: $('#recipe_modal') });
 	});
 
 	$(document).on('shown.bs.modal', '.view_modal', function(){

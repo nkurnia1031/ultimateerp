@@ -384,7 +384,9 @@
 			});
 
 			$('#share_excel_modal').on('shown.bs.modal', function (e) {
-			    $(".select2").select2();
+			    $('#share_excel_modal').find('.select2').each(function () {
+			        $(this).select2({ dropdownParent: $(this).parent() });
+			    });
 			    //form validation
 			    $("form#share_spreadsheet").validate();
 			});

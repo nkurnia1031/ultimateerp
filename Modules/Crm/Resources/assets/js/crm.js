@@ -579,7 +579,9 @@ $(document).ready(function(){
 	        format: moment_date_format + ' ' + moment_time_format
 	    });
 
-	    $(".select2").select2();
+	    $('.edit_schedule').find('.select2').each(function () {
+	        $(this).select2({ dropdownParent: $(this).parent() });
+	    });
 
 	    $('input[type="checkbox"].input-icheck').iCheck({
 	        checkboxClass: 'icheckbox_square-blue',
@@ -678,7 +680,9 @@ $(document).ready(function(){
 	        format: moment_date_format + ' ' + moment_time_format
 	    });
 
-	    $(".select2").select2();
+	    $('.schedule_log_modal').find('.select2').each(function () {
+	        $(this).select2({ dropdownParent: $(this).parent() });
+	    });
 
 	    //initialize editor
 	    tinymce.init({

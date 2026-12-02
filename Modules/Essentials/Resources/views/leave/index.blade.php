@@ -139,7 +139,9 @@
             });
 
             $('#add_leave_modal').on('shown.bs.modal', function(e) {
-                $('#add_leave_modal .select2').select2();
+                $('#add_leave_modal .select2').each(function () {
+                    $(this).select2({ dropdownParent: $(this).parent() });
+                });
 
                 $('form#add_leave_form #start_date, form#add_leave_form #end_date').datepicker({
                     autoclose: true,

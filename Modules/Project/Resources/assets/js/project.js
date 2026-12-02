@@ -41,7 +41,9 @@ $('#project_model').on('shown.bs.modal', function (e) {
         selector: 'textarea#description',
     });
 
-    $(".select2").select2();
+    $('#project_model').find('.select2').each(function () {
+        $(this).select2({ dropdownParent: $(this).parent() });
+    });
     //form validation
     $("form#project_form").validate();
 });
@@ -183,7 +185,9 @@ $('.project_task_model').on('shown.bs.modal', function (e) {
         format:datepicker_date_format
     });
 
-    $(".select2").select2();
+    $('.project_task_model').find('.select2').each(function () {
+        $(this).select2({ dropdownParent: $(this).parent() });
+    });
     //form validation
     $("form#project_task_form").validate();
 
@@ -513,7 +517,9 @@ $('#time_log_model').on('shown.bs.modal', function(e) {
         ignoreReadonly: true,
         format: moment_date_format + ' ' + moment_time_format
     });
-    $(".select2").select2();
+    $('#time_log_model').find('.select2').each(function () {
+        $(this).select2({ dropdownParent: $(this).parent() });
+    });
     $('form#time_log_form').validate();
 });
 
@@ -1376,7 +1382,9 @@ $(document).on('click', '.add_time_log', function() {
                 ignoreReadonly: true,
                 format: moment_date_format + ' ' + moment_time_format
             });
-            $(".select2").select2();
+            $('.view_modal').find('.select2').each(function () {
+                $(this).select2({ dropdownParent: $(this).parent() });
+            });
             $('form#time_log_form').validate();
         }
     });

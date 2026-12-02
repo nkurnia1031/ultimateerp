@@ -302,7 +302,9 @@
                     format: moment_time_format,
                     ignoreReadonly: true,
                 });
-                $('#shift_modal .select2, #edit_shift_modal .select2').select2();
+                $('#shift_modal .select2, #edit_shift_modal .select2').each(function () {
+                    $(this).select2({ dropdownParent: $(this).parent() });
+                });
 
                 if ($('select#shift_type').val() == 'fixed_shift') {
                     $('div.time_div').show();
@@ -424,10 +426,14 @@
         });
 
         $('#attendance_modal').on('shown.bs.modal', function(e) {
-            $('#attendance_modal .select2').select2();
+            $('#attendance_modal .select2').each(function () {
+                $(this).select2({ dropdownParent: $(this).parent() });
+            });
         });
         $('#edit_attendance_modal').on('shown.bs.modal', function(e) {
-            $('#edit_attendance_modal .select2').select2();
+            $('#edit_attendance_modal .select2').each(function () {
+                $(this).select2({ dropdownParent: $(this).parent() });
+            });
             $('#edit_attendance_modal #clock_in_time, #edit_attendance_modal #clock_out_time').datetimepicker({
                 format: moment_date_format + ' ' + moment_time_format,
                 ignoreReadonly: true,
