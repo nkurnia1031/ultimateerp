@@ -15,8 +15,10 @@ Use this sequence for new features, issue work, and substantial UX changes in th
 3. For multi-session work, use `/to-spec`, then `/to-tickets`. Present the proposed spec seams and ticket breakdown, including blockers, and wait for the user's approval before publishing. Link new tickets to the existing parent issue. For a single-session task, use the route selected by `/ask-matt` and keep the implementation tied to a clear issue or agreed request.
 4. If implementation started before this workflow was followed, map the existing changes back to the current request and issue criteria before continuing. Identify unrecorded behavior or conflicts with the spec, resolve product decisions with the user, and update the issue/spec plan before the next implementation or verification stage.
 
-## Implement and pause at the checkpoint
+## Implement, review, test, and deploy
 
-Use the implementation and testing skills selected by `/ask-matt`. Work directly on `main`; do not create a feature branch or pull request unless the user explicitly asks. Finish implementation and relevant static checks, then commit and push to `main` so GitHub Actions runs PHPUnit. Pause before starting Playwright E2E or code review, report the changes and risks, and wait for the user's feedback as required by the checkpoint in `AGENTS.md`. After the user directs E2E, manually dispatch GitHub Actions with `run_e2e=true` and wait for its result. Run tests locally only when the user requests local testing. Record issue progress against its acceptance criteria; close an issue only when its criteria are complete.
+Follow the required order in `AGENTS.md`: ask-matt, diagnosis, grill, spec/ticket, implementation, review, commit/push, GitHub CI, then deployment when requested. Review the full diff against the issue/spec and resolve findings before committing. Work directly on `main`; do not create a feature branch or pull request unless the user explicitly asks.
+
+Push after review so GitHub Actions runs PHPUnit, then wait for the result. Manually dispatch Playwright with `run_e2e=true` when required by the task, wait for completion, and deploy only after all required CI jobs pass. If CI fails, fix the cause and repeat review, commit/push, and CI. Run tests locally only when the user requests local testing. Record issue progress against its acceptance criteria; close an issue only when its criteria are complete.
 
 After the work is complete, use `/retro` when the session exposed a process or environment improvement worth preserving.

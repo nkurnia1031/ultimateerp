@@ -152,11 +152,23 @@ This section records the Loading Vendor state from 2026-09-24. For the active im
 
 ### Engineering workflow
 
-For every new feature, issue, or substantial UX change, start with the `/ask-matt` router before choosing a workflow or changing code. Read the router and the complete `SKILL.md` for each selected skill. Follow [`docs/agents/engineering-workflow.md`](docs/agents/engineering-workflow.md) to choose the path, ground work in GitHub Issues, and handle changes that were already implemented before the workflow was followed.
+For every feature, bug, issue, or substantial UX change, use this order:
+
+1. **Ask Matt** — run `/ask-matt`, then read the router and the complete `SKILL.md` for every selected skill.
+2. **Diagnose** — for bugs, establish the failing behavior, evidence, and affected code path; for new work, establish the current behavior and requested outcome.
+3. **Grill** — use `/grill-with-docs` to resolve product decisions and assumptions before implementation.
+4. **Spec/ticket** — ground the work in the relevant GitHub issue and acceptance criteria. For multi-session work, prepare the spec and ticket breakdown before implementation; for single-session work, keep the issue/spec current.
+5. **Implement** — inspect existing routes, controllers, jobs, services, views, and tests; preserve existing business behavior.
+6. **Review** — review the complete diff against the issue/spec, coding standards, and regression risks. Resolve findings and repeat review after material edits.
+7. **Commit and push** — work directly on `main` and push only after review is complete.
+8. **Test GitHub CI** — wait for the push-triggered PHPUnit run. Run required Playwright E2E through GitHub Actions and wait for its result. Fix failures, then repeat review, commit/push, and CI.
+9. **Deploy** — when deployment is part of the request, deploy only after all required CI jobs pass; verify migrations, workers/cron, and application health on the target before reporting completion.
+
+Follow [`docs/agents/engineering-workflow.md`](docs/agents/engineering-workflow.md) and [`docs/agents/github-testing.md`](docs/agents/github-testing.md) for the detailed gates. Do not pause between review, commit/push, CI, and an already requested deployment for an extra confirmation. Pause only when a product decision, destructive production action, missing access, or a task-specific checkpoint requires user input.
 
 ### Issue workflow checkpoint
 
-For every issue, work directly on `main`; do not create a feature branch or pull request unless the user explicitly asks. Finish implementation and relevant static checks, commit and push to `main` for PHPUnit on GitHub Actions, then report the changes, results, and risks. Pause before starting E2E or code review and wait for the user's feedback or direction. After direction, manually dispatch the GitHub Actions Playwright workflow and wait for its result; do not run tests locally unless the user asks for local testing.
+For every issue, work directly on `main`; do not create a feature branch or pull request unless the user explicitly asks. Review before committing. Push to `main`, wait for PHPUnit on GitHub Actions, and run any required Playwright E2E workflow before deployment. When the user has requested deployment, deploy after the required CI jobs pass without asking for the same authorization again. Do not run tests locally unless the user asks for local testing.
 
 ### Verification checklist
 
@@ -172,7 +184,7 @@ php scripts/publish-module-js.php Accounting
 graphify update .
 ```
 
-After the issue workflow checkpoint and user direction, run the GitHub Actions Playwright E2E workflow and wait for completion. For import/queue changes, cover login, the affected page, a small representative workbook, AJAX status/polling, relevant preview correction, confirmation, and resulting data. Use local Playwright only when explicitly requested or when GitHub artifacts do not isolate a failure.
+Before deployment, run the GitHub Actions Playwright E2E workflow when the task requires it and wait for completion. For import/queue changes, cover login, the affected page, a small representative workbook, AJAX status/polling, relevant preview correction, confirmation, and resulting data. Use local Playwright only when explicitly requested or when GitHub artifacts do not isolate a failure.
 
 ### Known pitfalls and diagnostics
 

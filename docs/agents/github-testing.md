@@ -11,9 +11,9 @@ GitHub Actions is the canonical test runner for this repository. The workflow is
 | Pull request | Yes | No |
 | Manual `workflow_dispatch` | Yes | Only when `run_e2e` is selected |
 
-Normal work goes directly to `main`; do not create feature branches or pull requests unless the user explicitly asks. PHPUnit runs on every push. Playwright E2E is manual so work can reach the required user checkpoint first; after the user directs that stage, dispatch it with `run_e2e=true`. It starts only if the PHPUnit job succeeds.
+Normal work goes directly to `main`; do not create feature branches or pull requests unless the user explicitly asks. PHPUnit runs on every push. Playwright E2E is manual; when required by the task, dispatch it with `run_e2e=true` after the push-triggered PHPUnit succeeds. Deployment follows only after all required GitHub Actions jobs succeed.
 
-A Playwright job marked `skipped` on a push is not a test result and must never be reported as a pass. Run the manual workflow after the user checkpoint when E2E evidence is required.
+A Playwright job marked `skipped` on a push is not a test result and must never be reported as a pass. Run the manual workflow before deployment whenever E2E evidence is required.
 
 ## Run and inspect results
 
@@ -29,7 +29,7 @@ Wait for a specific run and return its exit status:
 gh run watch <run-id> --exit-status
 ```
 
-After the issue checkpoint and the user's direction, manually dispatch `tests.yml` against `main` with `run_e2e=true`:
+When E2E is required, manually dispatch `tests.yml` against `main` with `run_e2e=true` after PHPUnit succeeds:
 
 ```sh
 gh workflow run tests.yml --ref main -f run_e2e=true
@@ -37,7 +37,7 @@ gh workflow run tests.yml --ref main -f run_e2e=true
 
 Playwright traces, reports, and Laravel logs are uploaded as workflow artifacts when the E2E job runs.
 
-Do not report tests as passing until the corresponding GitHub Actions job has completed successfully. For a failure, inspect the failed step and uploaded artifacts first. In the Playwright trace, check whether the expected UI action fired and whether its network request reached the application before diagnosing the endpoint or state transition. Fix the cause instead of blindly rerunning the same commit. After a fix, complete the relevant non-E2E checks, report the new result and risks, and return to the issue checkpoint before dispatching another E2E run. Use the local demo only when the user requests local testing or remote artifacts cannot isolate the problem.
+Do not report tests as passing until the corresponding GitHub Actions job has completed successfully. For a failure, inspect the failed step and uploaded artifacts first. In the Playwright trace, check whether the expected UI action fired and whether its network request reached the application before diagnosing the endpoint or state transition. Fix the cause instead of blindly rerunning the same commit. After a fix, review the changes, commit and push them, wait for the new PHPUnit result, then dispatch E2E again when required. Use the local demo only when the user requests local testing or remote artifacts cannot isolate the problem.
 
 ## Add browser coverage
 
