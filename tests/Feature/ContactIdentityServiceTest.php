@@ -138,7 +138,7 @@ class ContactIdentityServiceTest extends TestCase
         $editCustomers = Contact::customersDropdown($this->businessId, false, true, true, $duplicate->id);
         $this->assertCount(1, $editCustomers);
         $this->assertArrayHasKey($duplicate->id, $editCustomers->all());
-        $this->assertSame('PT. Jatim Propertindo Jaya (CUS-JATIM-DUP)', $editCustomers->get($duplicate->id));
+        $this->assertSame('Pt. Jatim Propertindo Jaya (CUS-JATIM-DUP)', $editCustomers->get($duplicate->id));
     }
 
     public function test_contact_update_rejects_changing_to_an_existing_company_identity(): void
