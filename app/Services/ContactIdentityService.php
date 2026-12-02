@@ -77,7 +77,7 @@ class ContactIdentityService
         });
     }
 
-    private function matchingContacts(int $businessId, string $name)
+    public function matchingContacts(int $businessId, string $name)
     {
         $normalizedName = Contact::normalizedBusinessIdentityName($name, null);
 
@@ -154,7 +154,7 @@ class ContactIdentityService
         return $this->hasIdentity($businessId, $name, null, $exceptContactId);
     }
 
-    private function lockIdentity(int $businessId, string $identityName): void
+    public function lockIdentity(int $businessId, string $identityName): void
     {
         $normalizedName = Contact::normalizedBusinessIdentityName($identityName, null);
         $identityHash = hash('sha256', $normalizedName);

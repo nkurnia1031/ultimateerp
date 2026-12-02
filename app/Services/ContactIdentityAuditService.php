@@ -11,7 +11,7 @@ class ContactIdentityAuditService
 {
     private array $schemaDiscoveryErrors = [];
 
-    private const EXPLICIT_REFERENCE_COLUMNS = [
+    public const EXPLICIT_REFERENCE_COLUMNS = [
         ['bookings', 'contact_id'],
         ['crm_proposals', 'contact_id'],
         ['crm_lead_users', 'contact_id'],
@@ -31,11 +31,11 @@ class ContactIdentityAuditService
         ['crm_call_logs', 'contact_id'],
     ];
 
-    private const LIST_REFERENCE_COLUMNS = [
+    public const LIST_REFERENCE_COLUMNS = [
         ['crm_campaigns', 'contact_ids'],
     ];
 
-    private const POLYMORPHIC_REFERENCE_COLUMNS = [
+    public const POLYMORPHIC_REFERENCE_COLUMNS = [
         ['document_and_notes', 'notable_type', 'notable_id'],
         ['activity_log', 'subject_type', 'subject_id'],
         ['activity_log', 'causer_type', 'causer_id'],
@@ -71,16 +71,14 @@ class ContactIdentityAuditService
         }
         $allContactIds = array_values(array_unique($allContactIds));
 
-        $foreignKeyColumns = $this->foreignKeyColumns();
-        $directColumns = $this->uniqueColumns(array_merge(self::EXPLICIT_REFERENCE_COLUMNS, $foreignKeyColumns));
+        $referenceMap = $this->referenceMap();
+        $directColumns = $referenceMap['direct'];
         $candidateColumns = $this->candidateReferenceColumns();
-        $classifiedColumns = $this->columnKeys(array_merge(
-            $directColumns,
-            self::LIST_REFERENCE_COLUMNS
+        $classifiedColumns = $this->columnKeys(array_merge($directColumns, $referenceMap['list']));
+        $classifiedColumns = array_merge($classifiedColumns, array_map(
+            fn (array $column) => $column[0].'.'.$column[2],
+            $referenceMap['polymorphic']
         ));
-        foreach (self::POLYMORPHIC_REFERENCE_COLUMNS as [$table, , $column]) {
-            $classifiedColumns[] = $table.'.'.$column;
-        }
 
         $unclassifiedColumns = array_values(array_diff(
             $candidateColumns,
@@ -93,8 +91,8 @@ class ContactIdentityAuditService
             : $this->countDirectReferences($directColumns, $allContactIds);
 
         if ($allContactIds !== []) {
-            $this->countListReferences($allContactIds, $referenceCounts);
-            $this->countPolymorphicReferences($allContactIds, $referenceCounts);
+            $this->countListReferences($allContactIds, $referenceCounts, $referenceMap['list']);
+            $this->countPolymorphicReferences($allContactIds, $referenceCounts, $referenceMap['polymorphic']);
         }
 
         $formattedGroups = [];
@@ -155,6 +153,41 @@ class ContactIdentityAuditService
             'unclassified_reference_columns' => $unclassifiedColumns,
             'groups' => $formattedGroups,
         ];
+    }
+
+    /**
+     * Return the schema-supported Contact reference columns used by both audit and merge.
+     */
+    public function referenceMap(): array
+    {
+        $this->schemaDiscoveryErrors = [];
+        $listColumns = [];
+        foreach (self::LIST_REFERENCE_COLUMNS as [$table, $column]) {
+            if (Schema::hasTable($table) && Schema::hasColumn($table, $column)) {
+                $listColumns[] = [$table, $column];
+            }
+        }
+
+        $polymorphicColumns = [];
+        foreach (self::POLYMORPHIC_REFERENCE_COLUMNS as $reference) {
+            [$table, $typeColumn, $idColumn] = $reference;
+            if (Schema::hasTable($table)
+                && Schema::hasColumn($table, $typeColumn)
+                && Schema::hasColumn($table, $idColumn)) {
+                $polymorphicColumns[] = $reference;
+            }
+        }
+
+        return [
+            'direct' => $this->uniqueColumns(array_merge(self::EXPLICIT_REFERENCE_COLUMNS, $this->foreignKeyColumns())),
+            'list' => $listColumns,
+            'polymorphic' => $polymorphicColumns,
+        ];
+    }
+
+    public function schemaDiscoveryErrors(): array
+    {
+        return $this->schemaDiscoveryErrors;
     }
 
     private function duplicateGroups(?int $businessId): array
@@ -232,6 +265,7 @@ class ContactIdentityAuditService
                  FROM information_schema.COLUMNS
                  WHERE TABLE_SCHEMA = DATABASE()
                    AND TABLE_NAME <> 'contacts'
+                   AND TABLE_NAME NOT IN ('contact_identity_merges', 'contact_identity_merge_before_images')
                    AND COLUMN_NAME REGEXP '(contact|customer|supplier)_ids?$'"
             );
         } catch (Throwable $exception) {
@@ -285,16 +319,12 @@ class ContactIdentityAuditService
         return $counts;
     }
 
-    private function countListReferences(array $contactIds, array &$counts): void
+    private function countListReferences(array $contactIds, array &$counts, array $columns): void
     {
-        foreach (self::LIST_REFERENCE_COLUMNS as [$table, $column]) {
-            if (! Schema::hasTable($table) || ! Schema::hasColumn($table, $column)) {
-                continue;
-            }
-
+        foreach ($columns as [$table, $column]) {
             $wantedIds = array_fill_keys(array_map('strval', $contactIds), true);
             foreach (DB::table($table)->whereNotNull($column)->select([$column])->cursor() as $row) {
-                foreach ($this->parseIdList((string) $row->{$column}) as $contactId) {
+                foreach ($this->parseContactIdList((string) $row->{$column}) as $contactId) {
                     if (isset($wantedIds[$contactId])) {
                         $counts[(int) $contactId][$table.'.'.$column] = ($counts[(int) $contactId][$table.'.'.$column] ?? 0) + 1;
                     }
@@ -303,7 +333,7 @@ class ContactIdentityAuditService
         }
     }
 
-    private function countPolymorphicReferences(array $contactIds, array &$counts): void
+    private function countPolymorphicReferences(array $contactIds, array &$counts, array $columns): void
     {
         $morphTypes = array_values(array_unique([
             Contact::class,
@@ -311,13 +341,7 @@ class ContactIdentityAuditService
             'contact',
         ]));
 
-        foreach (self::POLYMORPHIC_REFERENCE_COLUMNS as [$table, $typeColumn, $idColumn]) {
-            if (! Schema::hasTable($table)
-                || ! Schema::hasColumn($table, $typeColumn)
-                || ! Schema::hasColumn($table, $idColumn)) {
-                continue;
-            }
-
+        foreach ($columns as [$table, $typeColumn, $idColumn]) {
             foreach (array_chunk($contactIds, 500) as $chunk) {
                 $rows = DB::table($table)
                     ->whereIn($typeColumn, $morphTypes)
@@ -334,7 +358,7 @@ class ContactIdentityAuditService
         }
     }
 
-    private function parseIdList(string $value): array
+    public function parseContactIdList(string $value): array
     {
         $decoded = json_decode($value, true);
         if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
@@ -353,7 +377,7 @@ class ContactIdentityAuditService
         return array_values(array_unique($matches[0] ?? []));
     }
 
-    private function profileConflicts(array $contacts): array
+    public function profileConflicts(array $contacts): array
     {
         $conflicts = [];
         foreach (self::PROFILE_FIELDS as $field) {
