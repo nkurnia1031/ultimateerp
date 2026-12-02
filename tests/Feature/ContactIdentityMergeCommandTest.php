@@ -64,7 +64,14 @@ class ContactIdentityMergeCommandTest extends TestCase
         $this->assertNotNull(json_decode($merge->profile_conflicts, true));
 
         $verification = app(\App\Services\ContactIdentityMergeService::class)->verify();
-        $this->assertTrue($verification['success']);
+        $diagnostics = array_intersect_key($verification, array_flip([
+            'active_duplicate_group_count',
+            'losing_contact_ids',
+            'remaining_reference_counts',
+            'schema_discovery_errors',
+            'unclassified_reference_columns',
+        ]));
+        $this->assertTrue($verification['success'], '[DEBUG-contact-merge-verify] '.json_encode($diagnostics));
 
         $retryExitCode = Artisan::call('contacts:merge-identities', [
             '--business-id' => $this->businessId,
