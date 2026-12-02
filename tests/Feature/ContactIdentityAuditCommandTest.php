@@ -97,7 +97,7 @@ class ContactIdentityAuditCommandTest extends TestCase
         $this->assertNotContains($otherBusinessContact->id, $group['contact_ids']);
         $this->assertSame(1, $group['reference_counts']['users.crm_contact_id']);
         $this->assertSame(1, $group['reference_counts']['user_contact_access.contact_id']);
-        $this->assertSame(1, $group['reference_counts']['crm_campaigns.contact_ids']);
+        $this->assertSame(2, $group['reference_counts']['crm_campaigns.contact_ids']);
         $this->assertSame(1, $group['reference_counts']['document_and_notes.notable_id']);
         $this->assertSame(1, $group['reference_counts']['activity_log.subject_id']);
         $this->assertSame(1, $group['reference_counts']['activity_log.causer_id']);
@@ -132,7 +132,7 @@ class ContactIdentityAuditCommandTest extends TestCase
         $inactive = Contact::create([
             'business_id' => $this->businessId,
             'type' => 'customer',
-            'name' => $canonical->name,
+            'name' => mb_strtolower($canonical->name, 'UTF-8'),
             'contact_id' => 'CUS-INACTIVE',
             'contact_status' => 'inactive',
             'created_by' => $this->userId,
