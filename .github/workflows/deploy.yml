@@ -1,0 +1,141 @@
+name: Deploy to jurnalbmt.id
+
+on:
+  workflow_run:
+    workflows: ["Application tests"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      force_composer:
+        description: Force composer install --no-dev even if composer.lock is unchanged
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ultimateerp-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production (jurnalbmt.id)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy via Git fast-forward over SSH
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_COMPOSER: ${{ github.event.inputs.force_composer || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid TARGET_SHA: $TARGET_SHA" >&2
+            exit 1
+          fi
+          if [[ ! "$FORCE_COMPOSER" =~ ^(true|false)$ ]]; then
+            echo "Invalid FORCE_COMPOSER: $FORCE_COMPOSER" >&2
+            exit 1
+          fi
+
+          ssh -i ~/.ssh/deploy_key -p "${DEPLOY_SSH_PORT}" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts \
+            "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" \
+            "TARGET_SHA='$TARGET_SHA' EVENT_NAME='$EVENT_NAME' FORCE_COMPOSER='$FORCE_COMPOSER' bash -s" <<'EOF'
+          set -euo pipefail
+          cd "$HOME/domains/jurnalbmt.id/public_html"
+
+          BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+          if [ "$BRANCH" != "main" ]; then
+            echo "Expected branch main, got $BRANCH" >&2
+            exit 1
+          fi
+
+          PREV_SHA="$(git rev-parse HEAD)"
+
+          DIRTY_MOD="$(git diff --name-only --diff-filter=AMCR)"
+          DIRTY_STAGED="$(git diff --cached --name-only)"
+          if [ -n "$DIRTY_MOD" ] || [ -n "$DIRTY_STAGED" ]; then
+            echo "Refusing deploy: modified or staged files present in production worktree:" >&2
+            printf '%s\n%s\n' "$DIRTY_MOD" "$DIRTY_STAGED" >&2
+            exit 1
+          fi
+
+          git fetch --prune origin main
+
+          if [ "$PREV_SHA" != "$TARGET_SHA" ]; then
+            if git merge-base --is-ancestor "$TARGET_SHA" HEAD; then
+              echo "Production HEAD (${PREV_SHA:0:12}) is already ahead of target (${TARGET_SHA:0:12}); skipping."
+              exit 0
+            fi
+            mkdir -p "$HOME/deploy-backups"
+            printf '%s event=%s prev=%s target=%s\n' \
+              "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$EVENT_NAME" "$PREV_SHA" "$TARGET_SHA" \
+              >> "$HOME/deploy-backups/ultimateerp-history.log"
+            git merge --ff-only "$TARGET_SHA"
+          fi
+
+          NEW_SHA="$(git rev-parse HEAD)"
+          echo "Deployed: ${PREV_SHA:0:12} -> ${NEW_SHA:0:12}"
+
+          NEEDS_COMPOSER=false
+          if [ "$FORCE_COMPOSER" = "true" ] || [ ! -f vendor/autoload.php ]; then
+            NEEDS_COMPOSER=true
+          elif [ "$PREV_SHA" != "$NEW_SHA" ] && git diff --name-only "$PREV_SHA" "$NEW_SHA" | grep -Eq '^composer\.(json|lock)$'; then
+            NEEDS_COMPOSER=true
+          fi
+
+          if [ "$NEEDS_COMPOSER" = "true" ]; then
+            COMPOSER_MEMORY_LIMIT=-1 composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+          else
+            echo "Skipping composer install (composer.json/lock unchanged)"
+          fi
+
+          php artisan migrate --force --no-interaction
+          php artisan config:cache --no-interaction
+          php artisan route:cache --no-interaction
+          php artisan view:cache --no-interaction
+          php artisan queue:restart --no-interaction
+          php -l public/index.php
+          EOF
+
+      - name: Verify live HTTP health
+        run: |
+          set -euo pipefail
+          LOGIN_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://jurnalbmt.id/login)"
+          ROOT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://jurnalbmt.id/)"
+          echo "Live HTTP status: login=$LOGIN_STATUS root=$ROOT_STATUS"
+          if [ "$LOGIN_STATUS" != "200" ]; then
+            echo "Unexpected /login HTTP status: $LOGIN_STATUS" >&2
+            exit 1
+          fi
+          if [ "$ROOT_STATUS" != "200" ] && [ "$ROOT_STATUS" != "302" ]; then
+            echo "Unexpected / HTTP status: $ROOT_STATUS" >&2
+            exit 1
+          fi
