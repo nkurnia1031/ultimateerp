@@ -2746,7 +2746,21 @@ class TransactionUtil extends Util
      * @param  string  $end_date default null
      * @return float
      */
-    public function getInputTax($business_id, $start_date = null, $end_date = null, $location_id = null, $contact_id = null)
+    private function matchingTaxRateIds($tax_rate_id)
+    {
+        $selected_id = (int) $tax_rate_id;
+        $group_ids = DB::table('group_sub_taxes')
+            ->where('tax_id', $selected_id)
+            ->pluck('group_tax_id')
+            ->map(function ($id) {
+                return (int) $id;
+            })
+            ->all();
+
+        return array_values(array_unique(array_merge([$selected_id], $group_ids)));
+    }
+
+    public function getInputTax($business_id, $start_date = null, $end_date = null, $location_id = null, $contact_id = null, $tax_rate_id = null)
     {
         //Calculate purchase taxes
         $query1 = Transaction::where('transactions.business_id', $business_id)
@@ -2793,6 +2807,12 @@ class TransactionUtil extends Util
         if (! empty($contact_id)) {
             $query1->where('transactions.contact_id', $contact_id);
             $query2->where('transactions.contact_id', $contact_id);
+        }
+
+        if (! empty($tax_rate_id)) {
+            $matching_tax_ids = $this->matchingTaxRateIds($tax_rate_id);
+            $query1->whereIn('T.id', $matching_tax_ids);
+            $query2->whereIn('T.id', $matching_tax_ids);
         }
 
         $transaction_tax_details = $query1->groupBy('T.id')
@@ -2846,7 +2866,7 @@ class TransactionUtil extends Util
      * @param  string  $end_date default null
      * @return float
      */
-    public function getOutputTax($business_id, $start_date = null, $end_date = null, $location_id = null, $contact_id = null)
+    public function getOutputTax($business_id, $start_date = null, $end_date = null, $location_id = null, $contact_id = null, $tax_rate_id = null)
     {
         //Calculate sell taxes
         $query1 = Transaction::where('transactions.business_id', $business_id)
@@ -2895,6 +2915,12 @@ class TransactionUtil extends Util
         if (! empty($contact_id)) {
             $query1->where('transactions.contact_id', $contact_id);
             $query2->where('transactions.contact_id', $contact_id);
+        }
+
+        if (! empty($tax_rate_id)) {
+            $matching_tax_ids = $this->matchingTaxRateIds($tax_rate_id);
+            $query1->whereIn('T.id', $matching_tax_ids);
+            $query2->whereIn('T.id', $matching_tax_ids);
         }
 
         $transaction_tax_details = $query1->groupBy('T.id')
@@ -2948,7 +2974,7 @@ class TransactionUtil extends Util
      * @param  string  $end_date default null
      * @return float
      */
-    public function getExpenseTax($business_id, $start_date = null, $end_date = null, $location_id = null, $contact_id = null)
+    public function getExpenseTax($business_id, $start_date = null, $end_date = null, $location_id = null, $contact_id = null, $tax_rate_id = null)
     {
         //Calculate expense taxes
         $query = Transaction::where('transactions.business_id', $business_id)
@@ -2978,6 +3004,11 @@ class TransactionUtil extends Util
 
         if (! empty($contact_id)) {
             $query->where('transactions.contact_id', $contact_id);
+        }
+
+        if (! empty($tax_rate_id)) {
+            $matching_tax_ids = $this->matchingTaxRateIds($tax_rate_id);
+            $query->whereIn('T.id', $matching_tax_ids);
         }
 
         $transaction_tax_details = $query->groupBy('T.id')

@@ -793,8 +793,7 @@ class ReportController extends Controller
                 $sells->whereDate('transactions.transaction_date', '>=', $start)
                                 ->whereDate('transactions.transaction_date', '<=', $end);
             }
-            $datatable = Datatables::of($sells);
-            $raw_cols = ['total_before_tax', 'discount_amount', 'contact_name', 'payment_methods'];
+
             $group_taxes_array = TaxRate::groupTaxes($business_id);
             $group_taxes = [];
             foreach ($group_taxes_array as $group_tax) {
@@ -802,6 +801,38 @@ class ReportController extends Controller
                     $group_taxes[$group_tax->id]['sub_taxes'][$sub_tax->id] = $sub_tax;
                 }
             }
+
+            if (request()->filled('tax_rate_id')) {
+                $selected_tax_id = (int) request()->get('tax_rate_id');
+                $matching_tax_ids = [$selected_tax_id];
+                foreach ($group_taxes as $group_id => $group_info) {
+                    if (! empty($group_info['sub_taxes']) && array_key_exists($selected_tax_id, $group_info['sub_taxes'])) {
+                        $matching_tax_ids[] = (int) $group_id;
+                    }
+                }
+                $matching_tax_ids = array_values(array_unique($matching_tax_ids));
+
+                if ($type == 'sell') {
+                    $sells->where(function ($query) use ($matching_tax_ids) {
+                        $query->whereIn('transactions.tax_id', $matching_tax_ids)
+                            ->orWhereHas('sell_lines', function ($q) use ($matching_tax_ids) {
+                                $q->whereIn('transaction_sell_lines.tax_id', $matching_tax_ids);
+                            });
+                    });
+                } elseif ($type == 'purchase') {
+                    $sells->where(function ($query) use ($matching_tax_ids) {
+                        $query->whereIn('transactions.tax_id', $matching_tax_ids)
+                            ->orWhereHas('purchase_lines', function ($q) use ($matching_tax_ids) {
+                                $q->whereIn('purchase_lines.tax_id', $matching_tax_ids);
+                            });
+                    });
+                } elseif ($type == 'expense') {
+                    $sells->whereIn('transactions.tax_id', $matching_tax_ids);
+                }
+            }
+
+            $datatable = Datatables::of($sells);
+            $raw_cols = ['total_before_tax', 'discount_amount', 'contact_name', 'payment_methods'];
             foreach ($taxes as $tax) {
                 $col = 'tax_'.$tax['id'];
                 $raw_cols[] = $col;
@@ -866,7 +897,7 @@ class ReportController extends Controller
                         $tax_amount += $sub_tax_share;
                     }
 
-                    if ($tax_amount > 0) {
+                    if (abs($tax_amount) > 0.000001) {
                         return '<span class="display_currency '.$col.'" data-currency_symbol="true" data-orig-value="'.$tax_amount.'">'.$tax_amount.'</span>';
                     } else {
                         return '';
@@ -935,12 +966,13 @@ class ReportController extends Controller
             $end_date = $request->get('end_date');
             $location_id = $request->get('location_id');
             $contact_id = $request->get('contact_id');
+            $tax_rate_id = $request->get('tax_rate_id');
 
-            $input_tax_details = $this->transactionUtil->getInputTax($business_id, $start_date, $end_date, $location_id, $contact_id);
+            $input_tax_details = $this->transactionUtil->getInputTax($business_id, $start_date, $end_date, $location_id, $contact_id, $tax_rate_id);
 
-            $output_tax_details = $this->transactionUtil->getOutputTax($business_id, $start_date, $end_date, $location_id, $contact_id);
+            $output_tax_details = $this->transactionUtil->getOutputTax($business_id, $start_date, $end_date, $location_id, $contact_id, $tax_rate_id);
 
-            $expense_tax_details = $this->transactionUtil->getExpenseTax($business_id, $start_date, $end_date, $location_id, $contact_id);
+            $expense_tax_details = $this->transactionUtil->getExpenseTax($business_id, $start_date, $end_date, $location_id, $contact_id, $tax_rate_id);
 
             $module_output_taxes = $this->moduleUtil->getModuleData('getModuleOutputTax', ['start_date' => $start_date, 'end_date' => $end_date]);
 

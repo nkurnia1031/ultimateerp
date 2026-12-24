@@ -1472,7 +1472,7 @@ $(document).ready(function() {
         updateTaxReport();
     }
 
-    $('#tax_report_location_id, #tax_report_date_range, #tax_report_contact_id').change(function() {
+    $('#tax_report_location_id, #tax_report_date_range, #tax_report_contact_id, #tax_report_tax_rate_id').change(function() {
         updateTaxReport();
     });
 });
@@ -1801,7 +1801,8 @@ function updateTaxReport() {
         .endDate.format('YYYY-MM-DD');
     var location_id = $('#tax_report_location_id').val();
     var contact_id = $('#tax_report_contact_id').val();
-    var data = { start_date: start, end_date: end, location_id: location_id, contact_id: contact_id };
+    var tax_rate_id = $('#tax_report_tax_rate_id').val();
+    var data = { start_date: start, end_date: end, location_id: location_id, contact_id: contact_id, tax_rate_id: tax_rate_id };
 
     var loader = '<i class="fas fa-sync fa-spin fa-fw margin-bottom"></i>';
     $('.tax_diff').html(loader);

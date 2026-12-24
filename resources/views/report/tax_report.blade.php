@@ -33,6 +33,12 @@
                         {!! Form::text('tax_report_date_range', null, ['placeholder' => __('lang_v1.select_a_date_range'), 'class' => 'form-control', 'id' => 'tax_report_date_range', 'readonly']); !!}
                     </div>
                 </div>
+                <div class="col-md-3">
+                    <div class="form-group">
+                        {!! Form::label('tax_report_tax_rate_id', __('tax_rate.tax_rates') . ':') !!}
+                        {!! Form::select('tax_report_tax_rate_id', collect($taxes)->pluck('name', 'id'), null, ['class' => 'form-control select2', 'style' => 'width:100%', 'id' => 'tax_report_tax_rate_id', 'placeholder' => __('lang_v1.all')]); !!}
+                    </div>
+                </div>
             @endcomponent
         </div>
     </div>
@@ -273,6 +279,7 @@
                     d.type = 'purchase';
                     d.location_id = $('#tax_report_location_id').val();
                     d.contact_id = $('#tax_report_contact_id').val();
+                    d.tax_rate_id = $('#tax_report_tax_rate_id').val();
                     var start = $('input#tax_report_date_range')
                         .data('daterangepicker')
                         .startDate.format('YYYY-MM-DD');
@@ -325,6 +332,7 @@
                                 d.type = 'sell';
                                 d.location_id = $('#tax_report_location_id').val();
                                 d.contact_id = $('#tax_report_contact_id').val();
+                    d.tax_rate_id = $('#tax_report_tax_rate_id').val();
                                 var start = $('input#tax_report_date_range')
                                     .data('daterangepicker')
                                     .startDate.format('YYYY-MM-DD');
@@ -375,6 +383,7 @@
                                 d.type = 'expense';
                                 d.location_id = $('#tax_report_location_id').val();
                                 d.contact_id = $('#tax_report_contact_id').val();
+                    d.tax_rate_id = $('#tax_report_tax_rate_id').val();
                                 var start = $('input#tax_report_date_range')
                                     .data('daterangepicker')
                                     .startDate.format('YYYY-MM-DD');
@@ -418,7 +427,7 @@
             $('.tw-dw-btn-outline').removeClass('btn');
         });
         
-        $('#tax_report_date_range, #tax_report_location_id, #tax_report_contact_id').change( function(){
+        $('#tax_report_date_range, #tax_report_location_id, #tax_report_contact_id, #tax_report_tax_rate_id').change( function(){
             if ($("#input_tax_tab").hasClass('active')) {
                 input_tax_table.ajax.reload();
             }
